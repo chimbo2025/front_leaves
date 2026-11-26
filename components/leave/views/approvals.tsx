@@ -581,43 +581,49 @@ export function ApprovalsView({ onNavigate }: { onNavigate?: (v: string) => void
                 placeholder="Maoni ya hiari kwa mwombaji…"
               />
 
-              {/* Response Letter preparation fields */}
-              <div className="space-y-3 border-t border-border pt-4">
-                <TextInput
-                  label="Kumb. Na / Reference Number"
-                  placeholder="Ingiza kumbukumbu ya barua"
-                  value={approveReferenceNumber}
-                  onChange={(e) => setApproveReferenceNumber(e.target.value)}
-                />
-                {approveReferenceNumber.trim() === '' && (
-                  <p className="text-[11px] text-rose-600 dark:text-rose-400">Kumb. Na ni lazima.</p>
-                )}
-
-                <div>
-                  <label className="mb-1.5 block text-[12px] font-semibold text-foreground">
-                    Maudhui ya Barua ya Majibu / Response Letter Body
-                  </label>
-                  <textarea
-                    value={approveLetterBody}
-                    onChange={(e) => setApproveLetterBody(e.target.value)}
-                    placeholder="Andika maudhui ya barua ya majibu hapa…"
-                    className="min-h-[420px] w-full resize-y rounded-lg border p-4 leading-7"
+              {/* Response Letter preparation fields — only the final approver
+                  (the officer who actually writes and issues the letter) sees
+                  the reference number and letter body. */}
+              {approveTarget.isFinalStep && (
+                <div className="space-y-3 border-t border-border pt-4">
+                  <TextInput
+                    label="Kumb. Na / Reference Number"
+                    placeholder="Ingiza kumbukumbu ya barua"
+                    value={approveReferenceNumber}
+                    onChange={(e) => setApproveReferenceNumber(e.target.value)}
                   />
-                </div>
+                  {approveReferenceNumber.trim() === '' && (
+                    <p className="text-[11px] text-rose-600 dark:text-rose-400">Kumb. Na ni lazima.</p>
+                  )}
 
-                {/* Preview button moved to footer */}
-              </div>
+                  <div>
+                    <label className="mb-1.5 block text-[12px] font-semibold text-foreground">
+                      Maudhui ya Barua ya Majibu / Response Letter Body
+                    </label>
+                    <textarea
+                      value={approveLetterBody}
+                      onChange={(e) => setApproveLetterBody(e.target.value)}
+                      placeholder="Andika maudhui ya barua ya majibu hapa…"
+                      className="min-h-[420px] w-full resize-y rounded-lg border p-4 leading-7"
+                    />
+                  </div>
+
+                  {/* Preview button moved to footer */}
+                </div>
+              )}
             </div>
 
             <div className="flex items-center justify-between gap-2">
-              <Btn
-                variant="outline"
-                type="button"
-                onClick={() => setShowPreviewLetter(true)}
-                disabled={!approveReferenceNumber.trim() || !approveLetterBody.trim()}
-              >
-                Hakiki Barua / Preview Letter
-              </Btn>
+              {approveTarget.isFinalStep && (
+                <Btn
+                  variant="outline"
+                  type="button"
+                  onClick={() => setShowPreviewLetter(true)}
+                  disabled={!approveReferenceNumber.trim() || !approveLetterBody.trim()}
+                >
+                  Hakiki Barua / Preview Letter
+                </Btn>
+              )}
               <div className="flex items-center gap-2">
                 <Btn variant="outline" onClick={() => { setApproveTarget(null); setSignatureOpen(false); setHrOpen(false); setPendingLetter(null) }}>Cancel</Btn>
                 <Btn

@@ -95,6 +95,7 @@ export function RequestLetterView({ request, signatures = [], chain = [] }: Requ
   const outcome = approved ? 'IMEIDHINISHWA' : rejected ? 'IMEKATALIWA' : 'INASUBIRI'
   const outcomeColor = approved ? '#0B5E40' : rejected ? '#9B1C1C' : '#8A5A10'
   const leaveName = leaveType?.swahili || leaveType?.name || request.leaveTypeId
+  const leaveSubject = leaveName.replace(/^likizo\s+ya\s+/i, '')
   const period = request.endDate ? `${formatSwDate(request.startDate)} hadi ${formatSwDate(request.endDate)}` : `${formatSwDate(request.startDate)} hadi tarehe ya mwisho itakayowekwa`
 
   // Fixed Swahili application paragraph, built from the employee's live
@@ -205,7 +206,7 @@ export function RequestLetterView({ request, signatures = [], chain = [] }: Requ
       </div>
 
       <h2 className="letter-sans" style={{ margin: '20px 0 10px', padding: '8px 0', borderTop: `1px solid ${BORDER}`, borderBottom: `1px solid ${BORDER}`, fontSize: 15, textTransform: 'uppercase' }}>
-        KUH: OMBI LA LIKIZO YA {leaveName.toUpperCase()}
+        KUH: OMBI LA LIKIZO YA {leaveSubject.toUpperCase()}
       </h2>
       <div className="letter-sans" style={{ fontSize: 14, lineHeight: 1.65, textAlign: 'justify' }}>
         {/* The pre-defined Swahili application paragraph — always present. */}

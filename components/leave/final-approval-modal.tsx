@@ -16,9 +16,7 @@ export interface FinalApprovalModalProps {
 export function FinalApprovalModal({ open, onClose, employeeName, leaveType, standardDays, takenDays, onSubmit }: FinalApprovalModalProps) {
   const [daysOverridden, setDaysOverridden] = useState<number>(standardDays)
   const [referenceNumber, setReferenceNumber] = useState('')
-  const [letterBody, setLetterBody] = useState(
-    `Ombi lako la ${leaveType} la mwaka ${new Date().getFullYear()} limeidhinishwa.\n\nSababu ya ombi: [sababu]\n\nKipindi cha likizo: [start] hadi [end] (${standardDays} siku). Tarehe ya kurudi kazini: [return date].\n\nAhsante.`,
-  )
+  const [letterBody, setLetterBody] = useState(`Ombi lako la ${leaveType} la mwaka ${new Date().getFullYear()} limeidhinishwa.\n\nSababu ya ombi: [sababu]\n`)
 
   if (!open) return null
 

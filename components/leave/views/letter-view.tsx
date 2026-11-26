@@ -27,6 +27,17 @@ function formatSwDate(value?: string | null): string {
   return `${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}/${date.getFullYear()}`
 }
 
+/** Drop the period/return/paid/closing lines that older letter bodies carried. */
+function cleanLetterBody(text: string): string {
+  const drop = /^(kipindi cha likizo|tarehe ya kurudi kazini|idadi ya siku zilizoidhinishwa|likizo hii italipwa|likizo hii hailipwi|inalipwa \(paid\)|ahsante)/i
+  return text
+    .split(/\r?\n/)
+    .filter((line) => !drop.test(line.trim()))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
 function letterSteps(request: LeaveRequest, chain: ChainItem[]): ApprovalStep[] {
   if (request.steps.length > 0) return request.steps
   return chain.map((c, i) => ({
@@ -97,12 +108,14 @@ export function LetterView({ request, chain = [], letter = null, approvers }: Le
 
   const employee = employees.find((row) => row.id === request.employeeId) ?? getEmployee(request.employeeId)
   const leaveType = getLeaveTypeSafe(request.leaveTypeId)
-  const leaveName = leaveType?.name ?? request.leaveTypeId
+  const leaveName = leaveType?.swahili || leaveType?.name || request.leaveTypeId
+  // The subject already says "LIKIZO YA", so avoid "LIKIZO YA LIKIZO YA ...".
+  const leaveSubject = leaveName.replace(/^likizo\s+ya\s+/i, '')
   const department = allDepts.find((row) => row.id === employee?.departmentId)?.name ?? (employee ? getDept(employee.departmentId)?.name : undefined) ?? '—'
   const zone = allZones.find((row) => row.id === employee?.zoneId)?.name ?? (employee ? getZone(employee.zoneId)?.name : undefined) ?? '—'
 
   const reference = letter?.referenceNumber?.trim() || request.referenceNumber?.trim() || request.ref
-  const body = letter?.letterBody?.trim() || request.letterBody?.trim() || ''
+  const body = cleanLetterBody(letter?.letterBody?.trim() || request.letterBody?.trim() || '')
 
   const issuedAt = request.letterIssuedAt ?? request.decidedAt ?? request.submittedAt ?? request.createdAt
   const issueDate = formatSwDate(issuedAt)
@@ -206,7 +219,7 @@ export function LetterView({ request, chain = [], letter = null, approvers }: Le
           textUnderlineOffset: 4,
         }}
       >
-        KUH: OMBI LA LIKIZO YA {leaveName.toUpperCase()}
+        KUH: OMBI LA LIKIZO YA {leaveSubject.toUpperCase()}
       </h2>
 
       {/* ── Body ──────────────────────────────────────────────────────── */}
@@ -227,9 +240,8 @@ export function LetterView({ request, chain = [], letter = null, approvers }: Le
 
       {/* ── Sign-off ──────────────────────────────────────────────────── */}
       <div style={{ marginTop: 28, textAlign: 'center', fontSize: 13, lineHeight: 1.55 }}>
-        <div>Ahsante</div>
         <div style={{ marginTop: 26, letterSpacing: '.06em' }}>..................................</div>
-        <div style={{ fontWeight: 700, marginTop: 6 }}>{copyApprovers.length > 0 ? copyApprovers[copyApprovers.length - 1].name.toUpperCase() + ',' : 'MWANDAWA I. OTHMAN,'}</div>
+        <div style={{ fontWeight: 700, marginTop: 6 }}>MWANDAWA I. OTHMAN,</div>
         <div>/MKURUGENZI WA MASHTAKA,</div>
         <div>AFISI YA MKURUGENZI WA MASHTAKA,</div>
         <div>ZANZIBAR.</div>

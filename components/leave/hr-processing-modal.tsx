@@ -31,21 +31,15 @@ function formatSwDate(value?: string | null): string {
  * HR only has to adjust the wording, not re-key the facts. Everything remains
  * editable in the textarea on the right.
  */
-export function buildLetterTemplate(request: LeaveRequestData, approvedDays: number): string {
+export function buildLetterTemplate(request: LeaveRequestData): string {
   const year = new Date(request.startDate || Date.now()).getFullYear()
-  return [
-    `Ombi lako la ${request.leaveType} la mwaka ${year} limeidhinishwa.`,
-    `Kipindi cha likizo: ${formatSwDate(request.startDate)} hadi ${formatSwDate(request.endDate)} (${approvedDays} siku).`,
-    `Tarehe ya kurudi kazini: ${formatSwDate(request.returnDate)}.`,
-    `Idadi ya siku zilizoidhinishwa: ${approvedDays} siku.`,
-    'Ahsante.',
-  ].join('\n\n')
+  return `Ombi lako la ${request.leaveType} la mwaka ${year} limeidhinishwa.`
 }
 
 export function HrProcessingModal({ open, onClose, request, onDispatch, submitting = false }: HrProcessingModalProps) {
   const [approvedDays, setApprovedDays] = React.useState<number>(request.requestedDays)
   const [referenceNumber, setReferenceNumber] = React.useState('')
-  const [letterBody, setLetterBody] = React.useState(() => buildLetterTemplate(request, request.requestedDays))
+  const [letterBody, setLetterBody] = React.useState(() => buildLetterTemplate(request))
   const [error, setError] = React.useState<string | null>(null)
   const [busy, setBusy] = React.useState(false)
   const [previewOpen, setPreviewOpen] = React.useState(false)
@@ -56,7 +50,7 @@ export function HrProcessingModal({ open, onClose, request, onDispatch, submitti
     if (!open) return
     setApprovedDays(request.requestedDays)
     setReferenceNumber('')
-    setLetterBody(buildLetterTemplate(request, request.requestedDays))
+    setLetterBody(buildLetterTemplate(request))
     setError(null)
     setBusy(false)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -100,7 +94,7 @@ export function HrProcessingModal({ open, onClose, request, onDispatch, submitti
   }
 
   const resetBody = () => {
-    setLetterBody(buildLetterTemplate(request, approvedDays))
+    setLetterBody(buildLetterTemplate(request))
     setError(null)
   }
 
