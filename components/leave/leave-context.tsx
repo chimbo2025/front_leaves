@@ -71,7 +71,7 @@ interface NewRequestInput {
   reason: string
   requestBody?: string
   documentName?: string
-  documentFile?: File | null
+  documentFiles?: File[]
   isHalfDay?: boolean
   emergency?: boolean
   emergencyReason?: string
@@ -1489,7 +1489,8 @@ export function LeaveProvider({ children }: { children: React.ReactNode }) {
   // Write operations → backend
   // -------------------------------------------------------------------------
 
-  const EDITABLE_STATUSES = ['draft', 'submitted', 'under_review', 'returned_for_correction']
+  const EDITABLE_STATUSES = ['draft', 'returned_for_correction']
+  const WITHDRAWABLE_STATUSES = ['draft', 'submitted', 'under_review', 'returned_for_correction']
 
   const submitRequest = React.useCallback(
     (input: NewRequestInput): LeaveRequest => {
@@ -1525,23 +1526,10 @@ export function LeaveProvider({ children }: { children: React.ReactNode }) {
         emergencyReason: input.emergencyReason,
         reason: input.reason,
         requestBody: input.requestBody,
-        status: 'submitted',
+        status: 'draft',
         createdAt: TODAY,
-        submittedAt: TODAY,
         documents: [],
-        steps: [
-          {
-            order: 1,
-            role: 'SUPERVISOR',
-            roleLabel: roleLabels.SUPERVISOR,
-            assigneeId: input.employeeId,
-            assigneeName: getEmployee(input.employeeId)?.name ?? input.employeeId,
-            via: 'standing',
-            slaDays: 2,
-            dueAt: TODAY,
-            status: 'pending',
-          },
-        ],
+        steps: [],
       }
 
       void (async () => {
@@ -1558,32 +1546,23 @@ export function LeaveProvider({ children }: { children: React.ReactNode }) {
           }),
         )
         if (!created) return
-        // Upload supporting document if provided
-        if (input.documentFile) {
+        // Upload every supporting document. One attachment per call keeps the
+        // existing endpoint and its per-file validation intact.
+        for (const file of input.documentFiles ?? []) {
           try {
-            await leaveApi.requests.attachDocument(created.data.id, input.documentFile, 'supporting')
+            await leaveApi.requests.attachDocument(created.data.id, file, 'supporting')
           } catch (err) {
             const detail = err instanceof Error && err.message ? ` (${err.message})` : ''
             toast.warning(`${created.data.ref ?? 'Ombi'} limehifadhiwa lakini upakiaji wa nyaraka umeshindikana${detail}.`)
           }
         }
-        const submitted = await safe(leaveApi.requests.submit(created.data.id))
         refreshAfterWrite()
-        if (!submitted) {
-          // Create succeeded but submit failed (validation, network): the
-          // row now exists as a draft. Say where it went — without this the
-          // failure used to look like a success while an invisible draft
-          // piled up in the list with no way to submit it again.
-          toast.warning(`${created.data.ref ?? 'Ombi'} limehifadhiwa kama rasimu — lifungue kwenye orodha na uchague “Wasilisha kwa uidhinishaji”.`)
-          return
-        }
-        const typeName = typeOf(input.leaveTypeId)?.name ?? input.leaveTypeId
-        toast.success(`${submitted.data.ref} imewasilishwa. Tarehe ya kurudi itawekwa wakati wa uidhinishaji.`)
+        toast.success(`${created.data.ref ?? 'Ombi'} limehifadhiwa kama rasimu. Fungua kukagua, kuhariri, kisha kuwasilisha kwa uidhinishaji.`)
       })()
 
       return optimistic
     },
-    [policies, typeOf, refreshAfterWrite],
+    [employee, policies, annualTypeId, refreshAfterWrite],
   )
 
   const updateRequest = React.useCallback(
@@ -1675,7 +1654,7 @@ export function LeaveProvider({ children }: { children: React.ReactNode }) {
     (requestId: string, reason?: string) => {
       const req = requests.find((r) => r.id === requestId)
       if (!req) return
-      if (!EDITABLE_STATUSES.includes(req.status)) return
+      if (!WITHDRAWABLE_STATUSES.includes(req.status)) return
       void (async () => {
         const res = await safe(leaveApi.requests.withdraw(requestId, { reason: reason ?? undefined }))
         refreshWithHandovers()

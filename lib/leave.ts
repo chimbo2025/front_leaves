@@ -468,14 +468,11 @@ function pad(n: number): string {
 
 export function fmt(s: string): string {
   const d = toDate(s)
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-  return `${pad(d.getDate())} ${months[d.getMonth()]} ${d.getFullYear()}`
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`
 }
 
 export function fmtShort(s: string): string {
-  const d = toDate(s)
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-  return `${pad(d.getDate())} ${months[d.getMonth()]}`
+  return fmt(s)
 }
 
 export function tenureMonths(hireDate: string): number {
@@ -558,12 +555,10 @@ export const roleLabels: Record<ApproverRole, string> = {
   FINAL_AUTHORITY: 'Final Authority — DPP',
 }
 
-const SW_MONTHS = ['Januari', 'Februari', 'Machi', 'Aprili', 'Mei', 'Juni', 'Julai', 'Agosti', 'Septemba', 'Oktoba', 'Novemba', 'Desemba']
-
 function formatSwDate(value: string): string {
   const d = new Date(`${value}T00:00:00`)
   if (Number.isNaN(d.getTime())) return value
-  return `${String(d.getDate()).padStart(2, '0')} ${SW_MONTHS[d.getMonth()]} ${d.getFullYear()}`
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`
 }
 
 /**
@@ -608,7 +603,7 @@ export function checkLeaveSubmissionWindow(
  * Auto-generated from the employee's department and the selected leave type.
  */
 export function generateEmployeeRequestLetterBody(department: string, leaveType: string): string {
-  return `Mimi ni mfanya kazi Afisi ya Mkurugenzi wa Mashtaka katika kitengo cha ${department}. Naomba kupatiwa likizo yangu ya ${leaveType} kwa mujibu wa sheria za utumishi.`
+  return `Mimi ni mfanya kazi Afisi ya Mkurugenzi wa Mashtaka katika kitengo cha ${department}. Naomba kupatiwa likizo yangu ya ${leaveType} kwa mujibu wa sheria za utumishi. Nategemea likizo hiyo kutumia ndani na nje ya nchi.`
 }
 export function statusLabel(s: Status): string {
   const map: Record<Status, string> = {

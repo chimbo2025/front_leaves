@@ -19,16 +19,11 @@ export interface HrProcessingModalProps {
   submitting?: boolean
 }
 
-const SW_MONTHS = [
-  'Januari', 'Februari', 'Machi', 'Aprili', 'Mei', 'Juni',
-  'Julai', 'Agosti', 'Septemba', 'Oktoba', 'Novemba', 'Desemba',
-]
-
 function formatSwDate(value?: string | null): string {
   if (!value) return '—'
   const date = new Date(value.length <= 10 ? `${value}T00:00:00` : value.replace(' ', 'T'))
   if (Number.isNaN(date.getTime())) return value
-  return `${String(date.getDate()).padStart(2, '0')} ${SW_MONTHS[date.getMonth()]} ${date.getFullYear()}`
+  return `${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}/${date.getFullYear()}`
 }
 
 /**

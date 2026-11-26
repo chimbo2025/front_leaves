@@ -3,7 +3,7 @@
 import * as React from 'react'
 import { KeyRound, Save, UserCog } from 'lucide-react'
 import { toast } from 'sonner'
-import { getDept, getZone } from '@/lib/leave'
+import { getDept, getZone, fmt } from '@/lib/leave'
 import { ApiError } from '@/lib/leave-api'
 import { useAuth } from '@/lib/auth'
 import { useLeave } from '@/components/leave/leave-context'
@@ -97,7 +97,7 @@ export function ProfileView() {
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <DetailCell label="Department" value={getDept(employee.departmentId)?.name ?? '—'} />
         <DetailCell label="Zone" value={getZone(employee.zoneId)?.name ?? '—'} />
-        <DetailCell label="Hired" value={employee.hireDate ? employee.hireDate.slice(0, 10) : '—'} />
+        <DetailCell label="Hired" value={employee.hireDate ? fmt(employee.hireDate) : '—'} />
         <DetailCell label="Gender" value={employee.gender === 'M' ? 'Male' : 'Female'} />
       </div>
 

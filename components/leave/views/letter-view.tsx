@@ -3,7 +3,6 @@
 import * as React from 'react'
 import { useLeave } from '@/components/leave/leave-context'
 import {
-  addDays,
   getDept,
   getEmployee,
   getLeaveTypeSafe,
@@ -21,13 +20,11 @@ const RULE = '#1B2A36'
 const ACCENT = '#0F5C54'
 const FONT_LINK = 'https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@400;600;700&display=swap'
 
-const MONTHS = ['Januari', 'Februari', 'Machi', 'Aprili', 'Mei', 'Juni', 'Julai', 'Agosti', 'Septemba', 'Oktoba', 'Novemba', 'Desemba']
-
 function formatSwDate(value?: string | null): string {
   if (!value) return '—'
   const date = new Date(value.length <= 10 ? `${value}T00:00:00` : value.replace(' ', 'T'))
   if (Number.isNaN(date.getTime())) return '—'
-  return `${String(date.getDate()).padStart(2, '0')} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`
+  return `${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}/${date.getFullYear()}`
 }
 
 function letterSteps(request: LeaveRequest, chain: ChainItem[]): ApprovalStep[] {
@@ -105,16 +102,10 @@ export function LetterView({ request, chain = [], letter = null, approvers }: Le
   const zone = allZones.find((row) => row.id === employee?.zoneId)?.name ?? (employee ? getZone(employee.zoneId)?.name : undefined) ?? '—'
 
   const reference = letter?.referenceNumber?.trim() || request.referenceNumber?.trim() || request.ref
-  const approvedDays = letter?.approvedDays ?? request.approvedDays ?? request.days
   const body = letter?.letterBody?.trim() || request.letterBody?.trim() || ''
 
   const issuedAt = request.letterIssuedAt ?? request.decidedAt ?? request.submittedAt ?? request.createdAt
   const issueDate = formatSwDate(issuedAt)
-
-  const returnDate = request.endDate ? addDays(request.endDate, 1) : ''
-  const period = request.endDate
-    ? `${formatSwDate(request.startDate)} hadi ${formatSwDate(request.endDate)}`
-    : `${formatSwDate(request.startDate)} (tarehe ya kurudi itawekwa na mwidhinishaji)`
 
   // Approvers come from the explicit prop when the caller has it; otherwise
   // from the resolved chain, and finally from the request's own step history.
@@ -136,11 +127,6 @@ export function LetterView({ request, chain = [], letter = null, approvers }: Le
       ? [{ name: 'Mhasibu / Accounting Officer, Afisi ya Mkurugenzi wa Mashtaka, Zanzibar.', role: '' }]
       : []),
   ])
-
-  // If HR wrote a fully custom body that already states the period, do not
-  // repeat the facts block; otherwise append it so the letter always carries
-  // the start date, end date, return date and the granted number of days.
-  const bodyMentionsPeriod = body.includes(formatSwDate(request.startDate))
 
   return (
     <div
@@ -237,22 +223,6 @@ export function LetterView({ request, chain = [], letter = null, approvers }: Le
             )}
           </>
         )}
-
-        {!bodyMentionsPeriod && (
-          <p style={{ margin: '0 0 10px' }}>
-            Kipindi cha likizo: <strong>{period}</strong>. Tarehe ya kurudi kazini:{' '}
-            <strong>{returnDate ? formatSwDate(returnDate) : '—'}</strong>. Idadi ya siku zilizoidhinishwa:{' '}
-            <strong>{approvedDays ?? '—'}</strong>.
-          </p>
-        )}
-
-        <p style={{ margin: '0 0 10px' }}>
-          {request.isPaid ? (
-            <span style={{ color: '#0B5E40', fontWeight: 700 }}>Likizo hii italipwa / Inalipwa (Paid).</span>
-          ) : (
-            <span style={{ color: '#9B1C1C', fontWeight: 700 }}>Likizo hii hailipwi (Unpaid).</span>
-          )}
-        </p>
       </div>
 
       {/* ── Sign-off ──────────────────────────────────────────────────── */}

@@ -31,6 +31,7 @@ import {
   roleLabels,
   getDept,
   getZone,
+  fmt,
   type ApproverRole,
 } from '@/lib/leave'
 import {
@@ -1546,7 +1547,7 @@ export function SettingsView() {
                       </tbody>
                     </table>
                   </div>
-                  <p className="text-[10px] text-muted-foreground">Generated {new Date(permissionAudit.generated_at).toLocaleString()}</p>
+                  <p className="text-[10px] text-muted-foreground">Generated {(() => { const d = new Date(permissionAudit.generated_at); return Number.isNaN(d.getTime()) ? '—' : `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}` })()}</p>
                 </div>
               ) : <p className="text-sm text-muted-foreground">Select Refresh audit to load current database state.</p>}
             </Panel>
@@ -1841,7 +1842,7 @@ export function SettingsView() {
               <DetailCell label="Independent unit" value={viewTarget.unitId ? getDept(viewTarget.unitId).name : '—'} />
               <DetailCell label="Email" value={viewTarget.email} />
               <DetailCell label="Status" value={viewTarget.active ? 'Active' : 'Inactive'} />
-              <DetailCell label="Hired" value={viewTarget.hireDate ? viewTarget.hireDate.slice(0, 10) : '—'} />
+              <DetailCell label="Hired" value={viewTarget.hireDate ? fmt(viewTarget.hireDate) : '—'} />
               <DetailCell label="Zone" value={getZone(viewTarget.zoneId)?.name ?? '—'} />
             </div>
             {/* customRoleAssignments is derived from roleIds (the non-system subset),

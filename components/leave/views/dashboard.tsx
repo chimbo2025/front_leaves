@@ -90,7 +90,7 @@ export function DashboardView({ onNavigate }: { onNavigate?: (v: string) => void
             {monthly} 2026 · {zoneName} · {supervisorMode ? 'Supervisor view' : 'Employee view'}
           </p>
           <h1 className="font-serif text-[26px] font-semibold tracking-tight text-foreground leading-tight mt-1">
-            Karibu, {employee.name.split(' ')[0]} 👋
+            Karibu, {employee.name.split(' ')[0]}
           </h1>
         </div>
         <button

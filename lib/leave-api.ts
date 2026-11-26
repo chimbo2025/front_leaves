@@ -1235,6 +1235,33 @@ export const leaveApi = {
       // Revoke on the next tick so the browser can start the request.
       setTimeout(() => URL.revokeObjectURL(url), 60_000)
     },
+    /** Open the stored file inline: PDFs and images render in a new tab. */
+    viewDocument: async (id: number | string, docId: number | string) => {
+      // Open the tab synchronously, while the click is still a user gesture,
+      // so popup blockers permit it. The blob URL is assigned after the fetch.
+      const win = typeof window !== 'undefined' ? window.open('', '_blank') : null
+      const headers: Record<string, string> = { Accept: 'application/json' }
+      if (bearerToken) headers.Authorization = `Bearer ${bearerToken}`
+      const res = await fetch(`/api/requests/${id}/documents/${docId}/download`, { headers })
+      if (!res.ok) {
+        win?.close()
+        throw new ApiError(res.status, 'Document view failed')
+      }
+      const blob = await res.blob()
+      const url = URL.createObjectURL(blob)
+      if (win) {
+        win.location.href = url
+      } else {
+        // Popup blocked — fall back to a direct link.
+        const link = document.createElement('a')
+        link.href = url
+        link.target = '_blank'
+        link.rel = 'noopener'
+        link.click()
+      }
+      // Revoke later so the new tab has time to load the blob.
+      setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    },
   },
 
   workflows: {

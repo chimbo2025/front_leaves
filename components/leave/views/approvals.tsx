@@ -243,7 +243,7 @@ export function ApprovalsView({ onNavigate }: { onNavigate?: (v: string) => void
     setApproveReturnDate(r.startDate >= TODAY ? r.startDate : TODAY)
     setApproveComment('')
     setApproveReferenceNumber(r.referenceNumber ?? '')
-    setApproveLetterBody(r.letterBody ?? `Ombi lako la ${typeOf(r.leaveTypeId)?.name ?? r.leaveTypeId} la mwaka ${new Date().getFullYear()} limeidhinishwa.\n\nKipindi cha likizo: ${r.startDate} hadi ${r.endDate || '—'} (${r.days} siku). Tarehe ya kurudi kazini: ${r.endDate ? r.endDate : '—'}.\n\nAhsante.`)
+    setApproveLetterBody(r.letterBody ?? `Ombi lako la ${typeOf(r.leaveTypeId)?.name ?? r.leaveTypeId} la mwaka ${new Date().getFullYear()} limeidhinishwa.\n\nKipindi cha likizo: ${fmt(r.startDate)} hadi ${r.endDate ? fmt(r.endDate) : '—'} (${r.days} siku). Tarehe ya kurudi kazini: ${r.endDate ? fmt(r.endDate) : '—'}.\n\nAhsante.`)
     setSignatureOpen(false)
     setHrOpen(false)
     setPendingLetter(null)

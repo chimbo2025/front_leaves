@@ -93,15 +93,13 @@ interface PartState {
   reason: string
   requestBody: string
   documentName: string
-  documentFile?: File | null
+  documentFiles: File[]
   repeat: 'once' | 'weekly' | 'monthly'
   repeatCount: number
   isHalfDay: boolean
   emergency: boolean
   emergencyReason: string
 }
-
-const EDITABLE_STATUSES = ['draft', 'submitted', 'under_review', 'returned_for_correction']
 
 function addMonths(isoDate: string, n: number): string {
   const d = new Date(isoDate.slice(0, 10) + 'T00:00:00')
@@ -162,7 +160,7 @@ export function RequestsView() {
     reason: '',
     requestBody: '',
     documentName: '',
-    documentFile: null,
+    documentFiles: [],
     repeat: 'once',
     repeatCount: 2,
     isHalfDay: false,
@@ -350,7 +348,7 @@ export function RequestsView() {
     const departmentName = (targetEmployee ? getDept(targetEmployee.departmentId)?.name : undefined) ?? 'Afisi Kuu'
     const requestLetterBody =
       form.requestBody.trim() ||
-      generateEmployeeRequestLetterBody(departmentName, typeOf(form.leaveTypeId)?.name ?? form.leaveTypeId)
+      generateEmployeeRequestLetterBody(departmentName, typeOf(form.leaveTypeId)?.swahili || typeOf(form.leaveTypeId)?.name || form.leaveTypeId)
     const scheduled = occurrences.map((o, i) => ({
       employeeId: form.employeeId,
       leaveTypeId: form.leaveTypeId,
@@ -361,7 +359,7 @@ export function RequestsView() {
         : form.reason,
       requestBody: requestLetterBody || undefined,
       documentName: form.documentName || undefined,
-      documentFile: form.documentFile || undefined,
+      documentFiles: form.documentFiles,
       isHalfDay: form.isHalfDay,
       emergency: form.emergency,
       emergencyReason: form.emergency ? form.emergencyReason : undefined,
@@ -378,7 +376,7 @@ export function RequestsView() {
       reason: '',
       requestBody: '',
       documentName: '',
-      documentFile: null,
+      documentFiles: [],
       repeat: 'once',
       repeatCount: 2,
       isHalfDay: false,
@@ -397,7 +395,7 @@ export function RequestsView() {
   const nextPending = (r: LeaveRequest) => r.steps.find((s) => s.status === 'pending')
 
   const openEdit = (r: LeaveRequest) => {
-    setEditForm({ employeeId: r.employeeId, leaveTypeId: r.leaveTypeId, startDate: r.startDate, endDate: r.endDate, reason: r.reason, requestBody: r.requestBody ?? '', documentName: '', repeat: 'once', repeatCount: 2, isHalfDay: r.isHalfDay ?? false, emergency: r.emergency ?? false, emergencyReason: r.emergencyReason ?? '' })
+    setEditForm({ employeeId: r.employeeId, leaveTypeId: r.leaveTypeId, startDate: r.startDate, endDate: r.endDate, reason: r.reason, requestBody: r.requestBody ?? '', documentName: '', documentFiles: [], repeat: 'once', repeatCount: 2, isHalfDay: r.isHalfDay ?? false, emergency: r.emergency ?? false, emergencyReason: r.emergencyReason ?? '' })
     setEditTarget(r)
   }
 
@@ -411,7 +409,7 @@ export function RequestsView() {
       reason: editForm.reason,
       requestBody:
         editForm.requestBody.trim() ||
-        generateEmployeeRequestLetterBody(departmentName, typeOf(editForm.leaveTypeId)?.name ?? editForm.leaveTypeId),
+        generateEmployeeRequestLetterBody(departmentName, typeOf(editForm.leaveTypeId)?.swahili || typeOf(editForm.leaveTypeId)?.name || editForm.leaveTypeId),
       isHalfDay: editForm.isHalfDay,
     })
     setEditTarget(null)
@@ -473,18 +471,23 @@ export function RequestsView() {
     const items: RowMenuItem[] = [{ icon: Eye, label: 'View details', onClick: () => setDetail(r) }]
     const step = nextPending(r)
     if (canAct(r) && step) {
-      items.push({ icon: Check, label: 'Approve', onClick: () => { setApproveTarget({ request: r, stepOrder: step.order, isFinalStep: r.steps.filter((s) => s.status === 'pending').length === 1 }); setApproveReturnDate(r.startDate >= TODAY ? r.startDate : TODAY); setApproveReferenceNumber(r.referenceNumber ?? ''); setApproveLetterBody(r.letterBody ?? `Ombi lako la ${typeOf(r.leaveTypeId)?.name ?? r.leaveTypeId} la mwaka ${new Date().getFullYear()} limeidhinishwa.\n\nKipindi cha likizo: ${r.startDate} hadi ${r.endDate || '—'} (${r.days} siku). Tarehe ya kurudi kazini: ${r.endDate ? r.endDate : '—'}.\n\nAhsante.`); resetSignature() } })
+      items.push({ icon: Check, label: 'Approve', onClick: () => { setApproveTarget({ request: r, stepOrder: step.order, isFinalStep: r.steps.filter((s) => s.status === 'pending').length === 1 }); setApproveReturnDate(r.startDate >= TODAY ? r.startDate : TODAY); setApproveReferenceNumber(r.referenceNumber ?? ''); setApproveLetterBody(r.letterBody ?? `Ombi lako la ${typeOf(r.leaveTypeId)?.name ?? r.leaveTypeId} la mwaka ${new Date().getFullYear()} limeidhinishwa.\n\nKipindi cha likizo: ${fmt(r.startDate)} hadi ${r.endDate ? fmt(r.endDate) : '—'} (${r.days} siku). Tarehe ya kurudi kazini: ${r.endDate ? fmt(r.endDate) : '—'}.\n\nAhsante.`); resetSignature() } })
       items.push({ icon: RotateCcw, label: 'Return to applicant', onClick: () => requestDecision(r, 'returned') })
       items.push({ icon: X, label: 'Reject', tone: 'danger', onClick: () => requestDecision(r, 'rejected') })
     }
     if (r.status === 'draft') {
-      // Drafts: the applicant alone may retry-submit or truly delete
-      // (the API enforces both). Others see the draft read-only.
-      if (r.employeeId === employeeId) {
+      // Drafts are private to the applicant: edit, submit for approval, or
+      // delete. Once submitted the request is locked for editing. Supervisors
+      // with scope over the applicant may act on their behalf.
+      if (r.employeeId === employeeId || (supervisorMode && canViewEmployee(r.employeeId))) {
+        items.push({ icon: Pencil, label: 'Edit draft', onClick: () => openEdit(r) })
         items.push({ icon: Send, label: 'Submit for approval', onClick: () => submitDraft(r.id) })
         items.push({ icon: ArchiveX, label: 'Delete draft', tone: 'danger', onClick: () => setDeleteTarget(r) })
       }
-    } else if (EDITABLE_STATUSES.includes(r.status)) {
+    } else if (r.status === 'submitted' || r.status === 'under_review') {
+      // In the approval chain: no edits, only withdrawal.
+      items.push({ icon: ArchiveX, label: 'Withdraw request', tone: 'danger', onClick: () => setDeleteTarget(r) })
+    } else if (r.status === 'returned_for_correction') {
       items.push({ icon: Pencil, label: 'Update details', onClick: () => openEdit(r) })
       items.push({ icon: ArchiveX, label: 'Withdraw request', tone: 'danger', onClick: () => setDeleteTarget(r) })
     } else {
@@ -575,7 +578,7 @@ export function RequestsView() {
                     <th className="py-3 px-3 font-semibold">Type</th>
                     <th className="py-3 px-3 font-semibold">Period</th>
                     <th className="py-3 px-3 font-semibold">Days</th>
-                    <th className="py-3 px-3 font-semibold hidden md:table-cell">Reason</th>
+                    <th className="py-3 px-3 font-semibold hidden md:table-cell">Comments/Sababu</th>
                     <th className="py-3 px-3 font-semibold">Status</th>
                     <th className="py-3 px-3 font-semibold text-right">Manage</th>
                   </tr>
@@ -717,7 +720,7 @@ export function RequestsView() {
         size="lg"
         footer={
           <Btn onClick={submit} disabled={false}>
-            <Send className="w-3.5 h-3.5" /> Submit request
+            <Send className="w-3.5 h-3.5" /> Save draft
           </Btn>
         }
       >
@@ -730,7 +733,7 @@ export function RequestsView() {
               const newLeaveTypeId = e.target.value
               const leaveType = typeOf(newLeaveTypeId)
               const deptName = getDept(employee.departmentId)?.name ?? '—'
-              const generated = generateEmployeeRequestLetterBody(deptName, leaveType?.name ?? newLeaveTypeId)
+              const generated = generateEmployeeRequestLetterBody(deptName, leaveType?.swahili || leaveType?.name || newLeaveTypeId)
               setForm({ ...form, leaveTypeId: newLeaveTypeId, requestBody: generated })
             }}
           >
@@ -762,7 +765,7 @@ export function RequestsView() {
 
           <div className="rounded-xl border border-border bg-warm dark:bg-muted/30 px-3 py-2.5">
             <p className="text-[12px] font-semibold">Next eligible leave</p>
-            <p className="text-[11px] text-muted-foreground">Based on hire date: {employee.hireDate ? employee.hireDate.slice(0,10) : '—'}</p>
+            <p className="text-[11px] text-muted-foreground">Based on hire date: {employee.hireDate ? fmt(employee.hireDate) : '—'}</p>
           </div>
           <TextInput type="date" label="Start date" value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} />
 
@@ -779,11 +782,11 @@ export function RequestsView() {
 
 
           <TextArea
-            label="Reason / explanation"
+            label="Comments/Sababu"
             value={form.reason}
             onChange={(e) => setForm({ ...form, reason: e.target.value })}
             rows={3}
-            placeholder="Brief explanation of the leave request…"
+            placeholder="Andika Sababu maalumu ya likizo kama unayo"
           />
 
           {/* Application letter is rendered inside the letter view itself;
@@ -814,17 +817,24 @@ export function RequestsView() {
           </div>
 
           <div>
-            <label className="text-[12px] font-semibold text-foreground block mb-1.5">Supporting document (optional)</label>
+            <label className="text-[12px] font-semibold text-foreground block mb-1.5">Supporting documents (optional)</label>
             <div className="flex items-center gap-2 rounded-xl border border-dashed border-input px-3 py-2.5">
               <Paperclip className="w-4 h-4 text-muted-foreground" />
               <input
                 type="file"
+                multiple
                 accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp"
-                onChange={(e) => setForm({ ...form, documentFile: e.target.files?.[0] ?? null })}
+                onChange={(e) => setForm({ ...form, documentFiles: Array.from(e.target.files ?? []) })}
                 className="flex-1 bg-transparent text-sm text-foreground file:mr-2 file:rounded file:border-0 file:bg-teal-50 file:px-2 file:py-1 file:text-[12px] file:font-semibold file:text-teal-700"
               />
             </div>
-            {form.documentFile && <p className="text-[11px] text-muted-foreground mt-1">Selected: {form.documentFile.name}</p>}
+            {form.documentFiles.length > 0 && (
+              <ul className="mt-1 space-y-0.5">
+                {form.documentFiles.map((file, i) => (
+                  <li key={`${file.name}-${i}`} className="text-[11px] text-muted-foreground">Selected: {file.name}</li>
+                ))}
+              </ul>
+            )}
           </div>
 
           {supervisorMode && (
@@ -882,9 +892,18 @@ export function RequestsView() {
         subtitle="Full application, documents and approval chain."
         size="lg"
         footer={
-          detail && canAct(detail) && nextPending(detail) ? (
+          detail && detail.status === 'draft' && (detail.employeeId === employeeId || (supervisorMode && canViewEmployee(detail.employeeId))) ? (
             <div className="flex flex-wrap items-center gap-2">
-              <Btn variant="emerald" onClick={() => { const s = nextPending(detail)!; setApproveTarget({ request: detail, stepOrder: s.order, isFinalStep: detail.steps.filter((step) => step.status === 'pending').length === 1 }); setApproveReturnDate(detail.startDate >= TODAY ? detail.startDate : TODAY); setApproveReferenceNumber(detail.referenceNumber ?? ''); setApproveLetterBody(detail.letterBody ?? `Ombi lako la ${typeOf(detail.leaveTypeId)?.name ?? detail.leaveTypeId} la mwaka ${new Date().getFullYear()} limeidhinishwa.\n\nKipindi cha likizo: ${detail.startDate} hadi ${detail.endDate || '—'} (${detail.days} siku). Tarehe ya kurudi kazini: ${detail.endDate ? detail.endDate : '—'}.\n\nAhsante.`); resetSignature(); setDetail(null) }}>
+              <Btn variant="outline" onClick={() => { const d = detail; setDetail(null); openEdit(d) }}>
+                <Pencil className="w-3.5 h-3.5" /> Edit draft
+              </Btn>
+              <Btn onClick={() => { const d = detail; setDetail(null); submitDraft(d.id) }}>
+                <Send className="w-3.5 h-3.5" /> Submit for approval
+              </Btn>
+            </div>
+          ) : detail && canAct(detail) && nextPending(detail) ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Btn variant="emerald" onClick={() => { const s = nextPending(detail)!; setApproveTarget({ request: detail, stepOrder: s.order, isFinalStep: detail.steps.filter((step) => step.status === 'pending').length === 1 }); setApproveReturnDate(detail.startDate >= TODAY ? detail.startDate : TODAY); setApproveReferenceNumber(detail.referenceNumber ?? ''); setApproveLetterBody(detail.letterBody ?? `Ombi lako la ${typeOf(detail.leaveTypeId)?.name ?? detail.leaveTypeId} la mwaka ${new Date().getFullYear()} limeidhinishwa.\n\nKipindi cha likizo: ${fmt(detail.startDate)} hadi ${detail.endDate ? fmt(detail.endDate) : '—'} (${detail.days} siku). Tarehe ya kurudi kazini: ${detail.endDate ? fmt(detail.endDate) : '—'}.\n\nAhsante.`); resetSignature(); setDetail(null) }}>
                 <Check className="w-3.5 h-3.5" /> Approve
               </Btn>
               <Btn variant="outline" className="border-orange-300 text-orange-700 hover:bg-orange-50 dark:text-orange-300 dark:hover:bg-orange-950" onClick={() => { const d = detail; setDetail(null); requestDecision(d, 'returned') }}>
@@ -932,7 +951,7 @@ export function RequestsView() {
               <label className="flex items-center gap-2 text-[12px] text-foreground">
                 <input type="checkbox" checked={editForm.isHalfDay} onChange={(e) => setEditForm({ ...editForm, isHalfDay: e.target.checked })} className="accent-teal-700" /> Half-day request
               </label>
-              <TextArea label="Reason / explanation" value={editForm.reason} onChange={(e) => setEditForm({ ...editForm, reason: e.target.value })} rows={3} />
+              <TextArea label="Comments/Sababu" value={editForm.reason} onChange={(e) => setEditForm({ ...editForm, reason: e.target.value })} rows={3} />
             </>
           )}
         </div>

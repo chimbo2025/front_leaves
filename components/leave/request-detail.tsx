@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ShieldCheck, Clock, FileText, Lock, CheckCircle, Printer, MailOpen, Download } from 'lucide-react'
+import { ShieldCheck, Clock, FileText, Lock, CheckCircle, Printer, MailOpen, Eye } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
   getEmployee,
@@ -185,10 +185,10 @@ export function RequestDetail({ request, isHr = false, actions }: { request: Lea
                 </div>
                 <button
                   type="button"
-                  onClick={() => { void leaveApi.requests.downloadDocument(request.id, d.id).catch(() => {}) }}
+                  onClick={() => { void leaveApi.requests.viewDocument(request.id, d.id).catch(() => {}) }}
                   className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border px-2 py-1 text-[11px] font-semibold text-foreground hover:bg-card"
                 >
-                  <Download className="h-3 w-3" /> Open
+                  <Eye className="h-3 w-3" /> View
                 </button>
                 {d.restricted && (
                   <span className="inline-flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400">
@@ -286,8 +286,8 @@ export function RequestDetail({ request, isHr = false, actions }: { request: Lea
         onClose={() => setLetterKind(null)}
         title={
           letterKind === 'request'
-            ? `Barua ya Ombi la Likizo — ${request.ref}`
-            : `Barua ya Majibu — ${request.ref}`
+            ? 'Barua ya Ombi la Likizo'
+            : 'Barua ya Majibu'
         }
         subtitle={
           letterKind === 'request'
@@ -298,7 +298,9 @@ export function RequestDetail({ request, isHr = false, actions }: { request: Lea
         footer={
           <div className="flex items-center justify-between w-full gap-3">
             <p className="text-[11px] text-muted-foreground hidden sm:block">
-              Imeandaliwa na Mfumo wa Usimamizi wa Likizo — DPP Zanzibar
+              {letterKind === 'response'
+                ? 'Imeandaliwa na kitengo cha TEHAMA Afisa Mkurugenzi wa Mashtaka'
+                : 'Imeandaliwa na Mfumo wa Usimamizi wa Likizo — DPP Zanzibar'}
             </p>
             <Btn onClick={printLetterNow}>
               <Printer className="h-3.5 w-3.5" /> Chapisha / Print

@@ -19,13 +19,12 @@ const MUTED = '#4A5A66'
 const BORDER = '#C9D2D8'
 const INK = '#14202B'
 const FONT_LINK = 'https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@400;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap'
-const MONTHS = ['Januari', 'Februari', 'Machi', 'Aprili', 'Mei', 'Juni', 'Julai', 'Agosti', 'Septemba', 'Oktoba', 'Novemba', 'Desemba']
 
 function formatSwDate(value?: string | null): string {
   if (!value) return '—'
   const date = new Date(value.length <= 10 ? `${value}T00:00:00` : value.replace(' ', 'T'))
   if (Number.isNaN(date.getTime())) return '—'
-  return `${String(date.getDate()).padStart(2, '0')} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`
+  return `${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}/${date.getFullYear()}`
 }
 
 /**
