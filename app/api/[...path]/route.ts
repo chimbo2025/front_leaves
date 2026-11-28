@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 
-const API_BASE = process.env.API_BASE ?? 'https://back-leaves.wasmer.dev'
+const API_BASE = process.env.API_BASE ?? 'https://back-leaves.wasmer.app'
 
 /**
  * Pass-through proxy for /api/* → Laravel backend.
