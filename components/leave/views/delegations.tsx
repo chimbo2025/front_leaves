@@ -595,19 +595,19 @@ export function DelegationsView() {
             <p className="text-[12px] font-semibold text-foreground">Scope — where this authority applies</p>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
               <SelectInput label="Department" value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}>
-                <option value="">Zote / All departments</option>
+                <option value="">— None —</option>
                 {departmentOptions.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
               </SelectInput>
               <SelectInput label="Zone" value={zoneId} onChange={(e) => setZoneId(e.target.value)}>
-                <option value="">Zote / All zones</option>
+                <option value="">— None —</option>
                 {allZones.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
               </SelectInput>
               <SelectInput label="Division" value={divisionId} onChange={(e) => setDivisionId(e.target.value)}>
-                <option value="">Zote / All divisions</option>
+                <option value="">— None —</option>
                 {divisionOptions.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
               </SelectInput>
               <SelectInput label="Unit" value={unitId} onChange={(e) => setUnitId(e.target.value)}>
-                <option value="">Zote / All units</option>
+                <option value="">— None —</option>
                 {unitOptions.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
               </SelectInput>
             </div>
@@ -669,19 +669,19 @@ export function DelegationsView() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <SelectInput label="Department" value={approveDepartment} onChange={(e) => setApproveDepartment(e.target.value)}>
-                <option value="">All departments</option>
+                <option value="">— None —</option>
                 {departmentOptions.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
               </SelectInput>
               <SelectInput label="Zone" value={approveZone} onChange={(e) => setApproveZone(e.target.value)}>
-                <option value="">All zones</option>
+                <option value="">— None —</option>
                 {allZones.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
               </SelectInput>
               <SelectInput label="Division" value={approveDivision} onChange={(e) => setApproveDivision(e.target.value)}>
-                <option value="">All divisions</option>
+                <option value="">— None —</option>
                 {divisionOptions.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
               </SelectInput>
               <SelectInput label="Unit" value={approveUnit} onChange={(e) => setApproveUnit(e.target.value)}>
-                <option value="">All units</option>
+                <option value="">— None —</option>
                 {unitOptions.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
               </SelectInput>
             </div>
