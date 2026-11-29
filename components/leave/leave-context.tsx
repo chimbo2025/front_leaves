@@ -264,6 +264,7 @@ interface LeaveContextValue {
   can: (module: string, code: string) => boolean
   hasPerm: (code: string) => boolean
   pendingApprovals: LeaveRequest[]
+  pendingDelegations: Delegation[]
   activeRequests: LeaveRequest[]
   typeOf: (id: string) => LeaveType | undefined
   balanceFor: (empId: string, leaveTypeId: string) => { accrued: number; carryOver: number; used: number; remaining: number; pct: number }
@@ -1495,6 +1496,11 @@ export function LeaveProvider({ children }: { children: React.ReactNode }) {
           r.steps.some((s) => s.status === 'pending'),
       ),
     [requests],
+  )
+
+  const pendingDelegations = React.useMemo(
+    () => delegations.filter((d) => d.status === 'pending'),
+    [delegations],
   )
 
   const activeRequests = React.useMemo(
@@ -2787,6 +2793,7 @@ export function LeaveProvider({ children }: { children: React.ReactNode }) {
         can,
         hasPerm,
         pendingApprovals,
+        pendingDelegations,
         activeRequests,
         typeOf,
         balanceFor,

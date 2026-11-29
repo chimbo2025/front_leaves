@@ -87,15 +87,23 @@ interface SidebarProps {
 
 export function LeaveSidebar({ activeView, onNavigate }: SidebarProps) {
   const [collapsed, setCollapsed] = useState(false)
-  const { pendingApprovals, notifications, employeeId, supervisorMode, hasPerm, canViewEmployee } = useLeave()
+  const { pendingApprovals, pendingDelegations, notifications, employeeId, supervisorMode, hasPerm, canViewEmployee } = useLeave()
 
   const myPending = pendingApprovals.filter(
     (r) => supervisorMode || r.steps.some((s) => s.status === 'pending' && s.assigneeId === employeeId),
   ).length
   const unread = notifications.filter((n) => !n.read && (n.userId === employeeId || supervisorMode)).length
+  const myPendingDelegations = pendingDelegations.filter((d) => d.requestedBy === employeeId || d.delegatorId === employeeId).length
+  const delegationBadge = hasPerm('delegations.update') ? pendingDelegations.length : myPendingDelegations
 
   const badgeFor = (id: string) =>
-    id === 'approvals' ? (supervisorMode ? pendingApprovals.length : myPending) : id === 'notifications' ? unread : 0
+    id === 'approvals'
+      ? (supervisorMode ? pendingApprovals.length : myPending)
+      : id === 'notifications'
+        ? unread
+        : id === 'delegations'
+          ? delegationBadge
+          : 0
 
   // Hide pages the backend would refuse, so the nav reflects real capability
   // instead of offering a 403 on click.
