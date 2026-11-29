@@ -221,10 +221,17 @@ export interface LeaveRequest {
   signatureHash?: string
 }
 
-/** A named approver shown in the letter's "NAKALA" list. */
+/** A named approver shown in the letter's "NAKLA" list. */
 export interface Approver {
   name: string
+  /** Workflow role label (kept for filtering and non-letter displays). */
   role: string
+  /** Machine role code (e.g. FINAL_AUTHORITY) used to exclude the DPP. */
+  roleCode?: ApproverRole | string
+  /** The employee's position title — what NAKLA prints instead of the role. */
+  position?: string
+  /** Employee id, used to resolve the live position title when not supplied. */
+  id?: string
 }
 
 /** The letter payload captured by the HR final-processing modal. */
@@ -266,11 +273,36 @@ export interface Delegation {
   id: string
   delegatorId: string
   delegateId: string
+  /** Legacy authority role id (SUPERVISOR, DEPT_HEAD, …). */
   scope: string
+  roleId: string
   startDate: string
   endDate: string
   authorizedBy: string
+  requestedBy?: string
   active: boolean
+  /** pending | approved | rejected */
+  status: 'pending' | 'approved' | 'rejected'
+  departmentId?: string | null
+  divisionId?: string | null
+  unitId?: string | null
+  zoneId?: string | null
+  reviewedBy?: string | null
+  reviewedAt?: string | null
+  reviewNote?: string | null
+}
+
+/** Date-driven operational phase shown in the delegation register. */
+export type DelegationPhase = 'pending' | 'rejected' | 'revoked' | 'start' | 'started' | 'ongoing' | 'ended'
+
+export function delegationPhase(d: Delegation, today: string = TODAY): DelegationPhase {
+  if (d.status === 'pending') return 'pending'
+  if (d.status === 'rejected') return 'rejected'
+  if (!d.active) return 'revoked'
+  if (d.endDate < today) return 'ended'
+  if (d.startDate > today) return 'start'
+  if (d.startDate === today) return 'started'
+  return 'ongoing'
 }
 
 export interface AuditEntry {

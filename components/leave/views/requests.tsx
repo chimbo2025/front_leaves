@@ -24,6 +24,7 @@ import {
   Siren,
   Trash2,
   Printer,
+  Handshake,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
@@ -121,7 +122,7 @@ function expandRecurrence(form: PartState): { startDate: string; endDate: string
   return out
 }
 
-export function RequestsView() {
+export function RequestsView({ onNavigate }: { onNavigate?: (v: string) => void } = {}) {
   const {
     employee,
     employeeId,
@@ -148,6 +149,7 @@ export function RequestsView() {
     eligibility,
     orgEligibility,
     annualTypeId,
+    rolesOf,
   } = useLeave()
 
   const [createOpen, setCreateOpen] = useState(false)
@@ -464,6 +466,8 @@ export function RequestsView() {
       .map((step) => ({
         name: step.assigneeName || '—',
         role: step.roleLabel || String(step.role ?? ''),
+        roleCode: step.role,
+        id: step.assigneeId,
       })),
   })
 
@@ -775,6 +779,25 @@ export function RequestsView() {
               You propose the <span className="font-semibold">start date</span> only. The approving officer sets the <span className="font-semibold">return date</span> (and therefore the number of days) when the leave is granted.
             </p>
           </div>
+
+          {rolesOf(employeeId).length > 0 && (
+            <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 dark:border-amber-900 dark:bg-amber-950/40">
+              <Handshake className="w-4 h-4 mt-0.5 text-amber-700 dark:text-amber-300 flex-shrink-0" />
+              <div className="min-w-0">
+                <p className="text-[12px] font-semibold text-foreground">Una jukumu la uidhinishaji</p>
+                <p className="mt-0.5 text-[11.5px] leading-snug text-foreground/80">
+                  Kabla ya kwenda likizo, teua mwakilishi atakayeshughulikia uidhinishaji wako. Ombi la uwakilishi litapelekwa kwa Mamlaka ya Mwisho kwa idhini.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => { setCreateOpen(false); onNavigate?.('delegations') }}
+                  className="mt-1.5 inline-flex items-center gap-1 text-[11.5px] font-semibold text-amber-800 underline underline-offset-2 hover:text-amber-900 dark:text-amber-200"
+                >
+                  Teua mwakilishi / Create delegation <ChevronRight className="w-3 h-3" />
+                </button>
+              </div>
+            </div>
+          )}
 
           <p className="text-[12px] text-muted-foreground">Return date set at approval.</p>
 
@@ -1196,7 +1219,7 @@ export function RequestsView() {
                 }}
                 approvers={approveTarget.request.steps
                   .filter((s) => Boolean(s.assigneeName))
-                  .map((s) => ({ name: s.assigneeName, role: s.roleLabel }))}
+                  .map((s) => ({ name: s.assigneeName, role: s.roleLabel, roleCode: s.role, id: s.assigneeId }))}
               />
             </div>
             <div className="mt-3 flex justify-between">

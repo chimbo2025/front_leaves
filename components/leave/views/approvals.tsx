@@ -207,6 +207,8 @@ export function ApprovalsView({ onNavigate }: { onNavigate?: (v: string) => void
       .map((step) => ({
         name: step.assigneeName || '—',
         role: step.roleLabel || String(step.role ?? ''),
+        roleCode: step.role,
+        id: step.assigneeId,
       })),
   })
 
@@ -721,7 +723,7 @@ export function ApprovalsView({ onNavigate }: { onNavigate?: (v: string) => void
                 }}
                 approvers={approveTarget.request.steps
                   .filter((s) => Boolean(s.assigneeName))
-                  .map((s) => ({ name: s.assigneeName, role: s.roleLabel }))}
+                  .map((s) => ({ name: s.assigneeName, role: s.roleLabel, roleCode: s.role, id: s.assigneeId }))}
               />
             </div>
             <div className="mt-3 flex justify-between">

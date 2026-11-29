@@ -18,7 +18,7 @@ const INK = '#14202B'
 const MUTED = '#4A5A66'
 const RULE = '#1B2A36'
 const ACCENT = '#0F5C54'
-const FONT_LINK = 'https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@400;600;700&display=swap'
+const LETTER_FONT = 'Georgia, "Times New Roman", Times, serif'
 
 function formatSwDate(value?: string | null): string {
   if (!value) return '—'
@@ -66,6 +66,15 @@ function dedupeApprovers(rows: Approver[]): Approver[] {
   })
 }
 
+/** The final authority (DPP) signs the letter and is never listed in NAKLA. */
+function isFinalAuthority(approver: Approver): boolean {
+  if (approver.roleCode === 'FINAL_AUTHORITY') return true
+  const label = `${approver.role ?? ''}`
+  return /final\s*authority|mkurugenzi wa mashtaka|dpp/i.test(label)
+}
+
+const NAKLA_SUFFIX = 'Afisi ya Mkurugenzi wa Mashtaka, Zanzibar.'
+
 function Paragraphs({ text }: { text: string }) {
   return (
     <>
@@ -95,7 +104,7 @@ export interface LetterViewProps {
   chain?: ChainItem[]
   /** The payload captured by the HR final-processing modal. */
   letter?: LetterData | null
-  /** Explicit approver list for the NAKALA section. */
+  /** Explicit approver list for the NAKLA section. */
   approvers?: Approver[]
 }
 
@@ -107,6 +116,19 @@ export function LetterView({ request, chain = [], letter = null, approvers }: Le
   const { employees, allZones, allDepts } = useLeave()
 
   const employee = employees.find((row) => row.id === request.employeeId) ?? getEmployee(request.employeeId)
+  const employeeById = React.useMemo(() => new Map(employees.map((row) => [row.id, row])), [employees])
+
+  // NAKLA prints each approver's position title, not their workflow role. The
+  // title comes from the supplied approver, else from the live employee record
+  // (matched by id first, then by exact name).
+  const positionFor = (approver: Approver): string => {
+    const explicit = approver.position?.trim()
+    if (explicit) return explicit
+    const byId = approver.id ? employeeById.get(approver.id) : undefined
+    if (byId?.title?.trim()) return byId.title.trim()
+    const byName = employees.find((row) => row.name === approver.name)
+    return byName?.title?.trim() ?? ''
+  }
   const leaveType = getLeaveTypeSafe(request.leaveTypeId)
   const leaveName = leaveType?.swahili || leaveType?.name || request.leaveTypeId
   // The subject already says "LIKIZO YA", so avoid "LIKIZO YA LIKIZO YA ...".
@@ -127,23 +149,26 @@ export function LetterView({ request, chain = [], letter = null, approvers }: Le
     : letterSteps(request, chain).map((step) => ({
         name: step.assigneeName ?? '—',
         role: step.roleLabel ?? String(step.role ?? ''),
+        roleCode: step.role,
+        id: step.assigneeId,
       }))
 
-  const copyApprovers = dedupeApprovers(chainApprovers)
+  // The DPP (final authority) signs the letter, so they never appear in NAKLA.
+  const copyApprovers = dedupeApprovers(chainApprovers).filter((row) => !isFinalAuthority(row))
 
-  // NAKALA list originates from the approval workflow chain (the people who
+  // NAKLA list originates from the approval workflow chain (the people who
   // actually approved the request), rather than a hand-written list. The
   // accounting officer is appended only when the leave is paid.
   const copies = dedupeApprovers([
     ...copyApprovers,
     ...(request.isPaid
-      ? [{ name: 'Mhasibu / Accounting Officer, Afisi ya Mkurugenzi wa Mashtaka, Zanzibar.', role: '' }]
+      ? [{ name: 'Mhasibu / Accounting Officer', role: '', roleCode: '' }]
       : []),
   ])
 
   return (
     <div
-      className="letter-page font-serif"
+      className="letter-page"
       lang="sw"
       style={{
         width: 794,
@@ -152,6 +177,7 @@ export function LetterView({ request, chain = [], letter = null, approvers }: Le
         padding: '40px 56px 48px',
         background: '#fff',
         color: INK,
+        fontFamily: LETTER_FONT,
         display: 'flex',
         flexDirection: 'column',
         margin: '0 auto',
@@ -159,7 +185,6 @@ export function LetterView({ request, chain = [], letter = null, approvers }: Le
       }}
     >
       <style>{`@page{size:A4;margin:0}@media print{.letter-page{box-shadow:none!important;margin:0!important}}`}</style>
-      <link href={FONT_LINK} rel="stylesheet" />
       {/* ── Letterhead ────────────────────────────────────────────────── */}
       <header style={{ textAlign: 'center' }}>
         <img
@@ -240,6 +265,7 @@ export function LetterView({ request, chain = [], letter = null, approvers }: Le
 
       {/* ── Sign-off ──────────────────────────────────────────────────── */}
       <div style={{ marginTop: 28, textAlign: 'center', fontSize: 13, lineHeight: 1.55 }}>
+        <div style={{ marginTop: 20 }}>Ahsante,</div>
         <div style={{ marginTop: 26, letterSpacing: '.06em' }}>..................................</div>
         <div style={{ fontWeight: 700, marginTop: 6 }}>MWANDAWA I. OTHMAN,</div>
         <div>/MKURUGENZI WA MASHTAKA,</div>
@@ -249,14 +275,17 @@ export function LetterView({ request, chain = [], letter = null, approvers }: Le
 
       {/* ── Copies ────────────────────────────────────────────────────── */}
       <section style={{ marginTop: 26, fontSize: 11.5, lineHeight: 1.65 }}>
-        <div style={{ fontWeight: 700, marginBottom: 4 }}>NAKALA:-</div>
+        <div style={{ fontWeight: 700, marginBottom: 4 }}>NAKLA:-</div>
         <ol style={{ margin: 0, paddingLeft: 18 }}>
-          {copies.map((copy, index) => (
-            <li key={`${copy.name}-${index}`}>
-              {copy.name}
-              {copy.role ? ` (${copy.role})` : ''}
-            </li>
-          ))}
+          {copies.map((copy, index) => {
+            const position = positionFor(copy)
+            return (
+              <li key={`${copy.name}-${index}`}>
+                {copy.name}
+                {position ? `, ${position}` : ''}, {NAKLA_SUFFIX}
+              </li>
+            )
+          })}
         </ol>
       </section>
 
@@ -279,7 +308,7 @@ export function printLetter(page: HTMLElement): void {
     return
   }
   doc.open()
-  doc.write(`<!doctype html><html lang="sw"><head><meta charset="utf-8"><title>Barua ya Likizo</title><link href="${FONT_LINK}" rel="stylesheet"></head><body style="margin:0;background:#fff">${page.outerHTML}</body></html>`)
+  doc.write(`<!doctype html><html lang="sw"><head><meta charset="utf-8"><title>Barua ya Likizo</title><style>body{font-family:Georgia,"Times New Roman",Times,serif}</style></head><body style="margin:0;background:#fff">${page.outerHTML}</body></html>`)
   doc.close()
   const go = () => {
     try {

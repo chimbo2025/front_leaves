@@ -697,8 +697,17 @@ export interface DelegationDto {
   role_id: string
   start_date: string
   end_date: string
-  authorized_by: string
+  authorized_by: string | null
   active: boolean
+  status?: 'pending' | 'approved' | 'rejected' | string | null
+  scope_department_id?: string | null
+  scope_division_id?: string | null
+  scope_unit_id?: string | null
+  scope_zone_id?: string | null
+  requested_by?: string | null
+  reviewed_by?: string | null
+  reviewed_at?: string | null
+  review_note?: string | null
   delegator?: EmployeeDto | null
   delegate?: EmployeeDto | null
   role?: RoleDto | null
@@ -1302,8 +1311,33 @@ export const leaveApi = {
 
   delegations: {
     list: () => request<{ data: DelegationDto[] }>('/delegations'),
-    store: (body: { delegate_employee_id: string; role_id: string; start_date: string; end_date: string }) =>
-      request<{ data: DelegationDto }>('/delegations', { method: 'POST', body: JSON.stringify(body) }),
+    store: (body: {
+      delegator_employee_id?: string
+      delegate_employee_id: string
+      role_id: string
+      start_date: string
+      end_date: string
+      scope_department_id?: string | null
+      scope_division_id?: string | null
+      scope_unit_id?: string | null
+      scope_zone_id?: string | null
+      review_note?: string | null
+    }) => request<{ data: DelegationDto }>('/delegations', { method: 'POST', body: JSON.stringify(body) }),
+    approve: (
+      id: string,
+      body?: {
+        delegate_employee_id?: string
+        start_date?: string
+        end_date?: string
+        scope_department_id?: string | null
+        scope_division_id?: string | null
+        scope_unit_id?: string | null
+        scope_zone_id?: string | null
+        review_note?: string | null
+      },
+    ) => request<{ data: DelegationDto }>(`/delegations/${id}/approve`, { method: 'POST', body: JSON.stringify(body ?? {}) }),
+    reject: (id: string, body?: { review_note?: string | null }) =>
+      request<{ data: DelegationDto }>(`/delegations/${id}/reject`, { method: 'POST', body: JSON.stringify(body ?? {}) }),
     revoke: (id: string) => request<{ data: DelegationDto }>(`/delegations/${id}/revoke`, { method: 'POST' }),
   },
 

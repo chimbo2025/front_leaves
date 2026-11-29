@@ -49,6 +49,7 @@ import {
   type NotificationDto,
   type CaseDto,
   type HandoverDto,
+  type DelegationDto,
   type AuditDto,
   type LeaveTypeDto,
   type PolicyCompactDto,
@@ -277,7 +278,20 @@ interface LeaveContextValue {
   submitDraft: (requestId: string) => void
   /** True deletion — drafts only, applicant-only, verified by the API. */
   deleteDraft: (requestId: string) => void
-  createDelegation: (input: { delegatorId: string; delegateId: string; scope: string; startDate: string; endDate: string }) => void
+  createDelegation: (input: {
+    delegatorId: string
+    delegateId: string
+    scope: string
+    startDate: string
+    endDate: string
+    departmentId?: string | null
+    divisionId?: string | null
+    unitId?: string | null
+    zoneId?: string | null
+    reviewNote?: string | null
+  }) => Promise<boolean>
+  approveDelegation: (id: string, patch?: { delegateId?: string; startDate?: string; endDate?: string; departmentId?: string | null; divisionId?: string | null; unitId?: string | null; zoneId?: string | null; reviewNote?: string | null }) => Promise<boolean>
+  rejectDelegation: (id: string, reviewNote?: string) => Promise<boolean>
   revokeDelegation: (id: string) => void
   setDelegationActive: (id: string, active: boolean) => void
   recordHandover: (caseId: string, input: { fromOwnerId?: string; toOwnerId: string; reason: string }) => void
@@ -720,16 +734,27 @@ function toWorkflowDef(w: WorkflowDefDto): WorkflowDef {
   }
 }
 
-function toDelegation(d: { id: string; delegator_employee_id: string; delegate_employee_id: string; role_id: string; start_date: string; end_date: string; authorized_by: string; active: boolean }): Delegation {
+function toDelegation(d: DelegationDto): Delegation {
+  const status = (d.status ?? (d.active ? 'approved' : 'rejected')) as Delegation['status']
   return {
     id: d.id,
     delegatorId: d.delegator_employee_id,
     delegateId: d.delegate_employee_id,
     scope: d.role_id,
+    roleId: d.role_id,
     startDate: day(d.start_date) || TODAY,
     endDate: day(d.end_date) || TODAY,
-    authorizedBy: d.authorized_by,
+    authorizedBy: d.authorized_by ?? '',
+    requestedBy: d.requested_by ?? undefined,
     active: d.active,
+    status,
+    departmentId: d.scope_department_id ?? null,
+    divisionId: d.scope_division_id ?? null,
+    unitId: d.scope_unit_id ?? null,
+    zoneId: d.scope_zone_id ?? null,
+    reviewedBy: d.reviewed_by ?? null,
+    reviewedAt: d.reviewed_at ?? null,
+    reviewNote: d.review_note ?? null,
   }
 }
 
@@ -1702,22 +1727,91 @@ export function LeaveProvider({ children }: { children: React.ReactNode }) {
   )
 
   const createDelegation = React.useCallback(
-    (input: { delegatorId: string; delegateId: string; scope: string; startDate: string; endDate: string }) => {
-      void (async () => {
-        const res = await safe(
-          leaveApi.delegations.store({
-            delegate_employee_id: input.delegateId,
-            role_id: input.scope,
-            start_date: input.startDate,
-            end_date: input.endDate,
-          }),
-        )
-        refreshAfterWrite()
-        if (res) {
-          const name = getEmployee(input.delegateId)?.name ?? input.delegateId
-          toast.success(`Uwakilishi umeundwa kwa ${name}. Mamlaka ya awali imehifadhiwa kwenye historia ya ukaguzi.`)
-        }
-      })()
+    async (input: {
+      delegatorId: string
+      delegateId: string
+      scope: string
+      startDate: string
+      endDate: string
+      departmentId?: string | null
+      divisionId?: string | null
+      unitId?: string | null
+      zoneId?: string | null
+      reviewNote?: string | null
+    }) => {
+      const res = await safe(
+        leaveApi.delegations.store({
+          delegator_employee_id: input.delegatorId,
+          delegate_employee_id: input.delegateId,
+          role_id: input.scope,
+          start_date: input.startDate,
+          end_date: input.endDate,
+          scope_department_id: input.departmentId ?? null,
+          scope_division_id: input.divisionId ?? null,
+          scope_unit_id: input.unitId ?? null,
+          scope_zone_id: input.zoneId ?? null,
+          review_note: input.reviewNote ?? null,
+        }),
+      )
+      refreshAfterWrite()
+      if (!res) return false
+
+      const name = getEmployee(input.delegateId)?.name ?? input.delegateId
+      if (res.data.status === 'pending') {
+        toast.success(`Ombi la uwakilishi kwa ${name} limetumwa kwa Mamlaka ya Mwisho kwa idhini.`)
+      } else {
+        toast.success(`Uwakilishi umeundwa kwa ${name}. Mamlaka ya awali imehifadhiwa kwenye historia ya ukaguzi.`)
+      }
+      return true
+    },
+    [refreshAfterWrite],
+  )
+
+  const approveDelegation = React.useCallback(
+    async (
+      id: string,
+      patch: {
+        delegateId?: string
+        startDate?: string
+        endDate?: string
+        departmentId?: string | null
+        divisionId?: string | null
+        unitId?: string | null
+        zoneId?: string | null
+        reviewNote?: string | null
+      } = {},
+    ) => {
+      const res = await safe(
+        leaveApi.delegations.approve(id, {
+          delegate_employee_id: patch.delegateId,
+          start_date: patch.startDate,
+          end_date: patch.endDate,
+          scope_department_id: patch.departmentId,
+          scope_division_id: patch.divisionId,
+          scope_unit_id: patch.unitId,
+          scope_zone_id: patch.zoneId,
+          review_note: patch.reviewNote,
+        }),
+      )
+      refreshAfterWrite()
+      if (res) {
+        toast.success('Uwakilishi umeidhinishwa na utaanza kutumika ndani ya kipindi kilichowekwa.')
+        return true
+      }
+      return false
+    },
+    [refreshAfterWrite],
+  )
+
+  const rejectDelegation = React.useCallback(
+    async (id: string, reviewNote?: string) => {
+      const res = await safe(leaveApi.delegations.reject(id, { review_note: reviewNote ?? null }))
+      refreshAfterWrite()
+      if (res) {
+        toast.info('Ombi la uwakilishi limekataliwa. Hakuna mamlaka yaliyohamishwa.')
+        return true
+      }
+      return false
     },
     [refreshAfterWrite],
   )
@@ -1730,10 +1824,15 @@ export function LeaveProvider({ children }: { children: React.ReactNode }) {
         if (active) {
           await safe(
             leaveApi.delegations.store({
+              delegator_employee_id: del.delegatorId,
               delegate_employee_id: del.delegateId,
               role_id: del.scope,
               start_date: del.startDate,
               end_date: del.endDate,
+              scope_department_id: del.departmentId ?? null,
+              scope_division_id: del.divisionId ?? null,
+              scope_unit_id: del.unitId ?? null,
+              scope_zone_id: del.zoneId ?? null,
             }),
           )
         } else {
@@ -2702,6 +2801,8 @@ export function LeaveProvider({ children }: { children: React.ReactNode }) {
         deleteDraft,
         forceDeleteRequest,
         createDelegation,
+        approveDelegation,
+        rejectDelegation,
         revokeDelegation,
         setDelegationActive,
         recordHandover,

@@ -33,7 +33,7 @@ const MyLeaveView = lazy<Record<string, never>>(() =>
     default: m.MyLeaveView,
   })),
 );
-const RequestsView = lazy<Record<string, never>>(() =>
+const RequestsView = lazy<{ onNavigate?: (v: string) => void }>(() =>
   import("@/components/leave/views/requests").then((m) => ({
     default: m.RequestsView,
   })),
@@ -123,7 +123,7 @@ function ViewRenderer({
     case "myleave":
       return <MyLeaveView />;
     case "requests":
-      return <RequestsView />;
+      return <RequestsView onNavigate={onNavigate} />;
     case "approvals":
       return <ApprovalsView onNavigate={onNavigate} />;
     case "workflows":
