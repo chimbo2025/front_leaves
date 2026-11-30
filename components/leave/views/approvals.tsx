@@ -26,6 +26,7 @@ import {
   caseFor,
   pendingHandoversFor,
   type LeaveRequest,
+  type ApprovalStep,
   type LetterData,
   type LeaveRequestData,
   type Status,
@@ -80,7 +81,7 @@ const STEP_STYLE: Record<StepStatus, string> = {
 }
 
 export function ApprovalsView({ onNavigate }: { onNavigate?: (v: string) => void }) {
-  const { employee, employeeId, supervisorMode, requests, leaveTypes, cases, handovers, decide, typeOf, acceptHandover, can, balanceFor, annualTypeId } = useLeave()
+  const { employee, employeeId, supervisorMode, requests, leaveTypes, cases, handovers, decide, typeOf, acceptHandover, can, balanceFor, annualTypeId, employees } = useLeave()
   const [openId, setOpenId] = useState<string | null>(null)
   const [tab, setTab] = useState('queue')
   const [detail, setDetail] = useState<LeaveRequest | null>(null)
@@ -126,6 +127,15 @@ export function ApprovalsView({ onNavigate }: { onNavigate?: (v: string) => void
   }, [approveTarget?.request.id])
 
   const nextStep = (r: LeaveRequest) => r.steps.find((s) => s.status === 'pending')
+  // Display the person's position title instead of the internal workflow role
+  // throughout the approval views. Falls back to the role label when the
+  // assignee has no recorded position.
+  const positionForStep = (step: ApprovalStep) => {
+    const person = step.assigneeId
+      ? employees.find((e) => e.id === step.assigneeId)
+      : employees.find((e) => e.name === step.assigneeName)
+    return person?.title?.trim() || step.roleLabel
+  }
   // Later steps stay `queued` until their turn, so counting pending steps made
   // every intermediate approver look final. The current step is final only
   // when nothing actionable remains after it (optional steps may be skipped).
@@ -351,7 +361,7 @@ export function ApprovalsView({ onNavigate }: { onNavigate?: (v: string) => void
                       <td className="py-3 px-3 text-muted-foreground whitespace-nowrap">{r.endDate ? fmtShort(r.endDate) : <span className="text-[11px] text-sky-600 dark:text-sky-400 font-semibold">to be set on approval</span>}</td>
                       <td className="py-3 px-3 hidden lg:table-cell">
                         <div className="min-w-0">
-                          <p className="text-[12px] font-semibold text-foreground truncate">{step.roleLabel}</p>
+                          <p className="text-[12px] font-semibold text-foreground truncate">{positionForStep(step)}</p>
                           <p className="text-[10px] text-muted-foreground truncate">{step.assigneeName}{step.via === 'delegation' ? ' · delegated' : ''}</p>
                         </div>
                       </td>
@@ -432,7 +442,7 @@ export function ApprovalsView({ onNavigate }: { onNavigate?: (v: string) => void
                         <td className="py-3 px-3">
                           {current ? (
                             <div className="min-w-0">
-                              <p className="text-[12px] font-semibold text-foreground truncate">{current.roleLabel}</p>
+                              <p className="text-[12px] font-semibold text-foreground truncate">{positionForStep(current)}</p>
                               <p className="text-[10px] text-muted-foreground truncate">step {current.order}/{r.steps.length} · {fmtShort(current.dueAt)}</p>
                             </div>
                           ) : (
@@ -465,7 +475,7 @@ export function ApprovalsView({ onNavigate }: { onNavigate?: (v: string) => void
                                     <div className="min-w-0 flex-1">
                                       <p className="text-[12px] font-semibold text-foreground truncate">{s.assigneeName}</p>
                                       <p className="text-[10px] text-muted-foreground truncate">
-                                        {s.roleLabel}{s.via === 'delegation' ? ' · via delegation' : ''}
+                                        {positionForStep(s)}{s.via === 'delegation' ? ' · via delegation' : ''}
                                       </p>
                                     </div>
                                     <span className={cn('text-[10px] font-bold uppercase tracking-wide', stepTokenColor(state))}>{state}</span>
@@ -497,7 +507,7 @@ export function ApprovalsView({ onNavigate }: { onNavigate?: (v: string) => void
       <Modal
         open={detail !== null}
         onClose={() => setDetail(null)}
-        title={detail ? `${detail.ref} — mfululizo kamili wa kuidhinisha` : 'Request details'}
+        title={detail ? 'mfululizo kamili wa kuidhinisha' : 'Request details'}
         subtitle="Nyaraka, historia ya maamuzi na SLA kwa kila hatua. / Documents, decision history and SLA per step."
         size="lg"
       >

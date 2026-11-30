@@ -3,6 +3,7 @@
 import { CheckCircle2, RotateCcw, XCircle, MessageSquareText } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { fmtShort, type ApprovalStep } from '@/lib/leave'
+import { useLeave } from '@/components/leave/leave-context'
 
 const DECISION_META: Record<string, { icon: React.ComponentType<{ className?: string }>; label: string; cls: string }> = {
   approved: { icon: CheckCircle2, label: 'Imekubaliwa · Approved', cls: 'text-emerald-600 dark:text-emerald-400' },
@@ -17,6 +18,13 @@ const DECISION_META: Record<string, { icon: React.ComponentType<{ className?: st
  * previous step has acted.
  */
 export function PreviousDecisions({ steps }: { steps: ApprovalStep[] }) {
+  const { employees } = useLeave()
+  const positionForStep = (step: ApprovalStep) => {
+    const person = step.assigneeId
+      ? employees.find((e) => e.id === step.assigneeId)
+      : employees.find((e) => e.name === step.assigneeName)
+    return person?.title?.trim() || step.roleLabel
+  }
   const acted = steps.filter((s) => {
     const d = s.decision ?? (['approved', 'returned', 'rejected'] as const).find((d) => d === s.status)
     return Boolean(d)
@@ -39,7 +47,7 @@ export function PreviousDecisions({ steps }: { steps: ApprovalStep[] }) {
               <Icon className={cn('mt-0.5 h-3.5 w-3.5 shrink-0', meta.cls)} />
               <div className="min-w-0">
                 <p className="font-semibold text-foreground">
-                  {s.roleLabel} · {s.assigneeName}
+                  {positionForStep(s)} · {s.assigneeName}
                   {s.via === 'delegation' && <span className="font-normal text-amber-700 dark:text-amber-400"> (via delegation)</span>}
                   <span className="font-normal text-muted-foreground"> — {meta.label}{s.actedAt ? ` · ${fmtShort(s.actedAt)}` : ''}</span>
                 </p>

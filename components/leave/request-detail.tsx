@@ -10,6 +10,7 @@ import {
   policyEffectiveAt,
   fmtShort,
   type LeaveRequest,
+  type ApprovalStep,
 } from '@/lib/leave'
 import { Avatar, StatusPill, TypePill, Modal, Btn } from '@/components/leave/shared'
 import { useLeave } from '@/components/leave/leave-context'
@@ -38,6 +39,16 @@ export function RequestDetail({ request, isHr = false, actions }: { request: Lea
   const org = request.employeeOrg
   const employeeName = emp?.name ?? org?.name ?? request.employeeId
   const employeeTitle = (emp?.title ?? org?.title ?? '—') === 'No position assigned' ? '—' : (emp?.title ?? org?.title ?? '—')
+
+  // The approval chain should show each approver's position title, not the
+  // internal workflow role. Fall back to the role label when no position is
+  // recorded for that person (e.g. a shared-queue step with no assignee yet).
+  const positionForStep = (step: ApprovalStep) => {
+    const person = step.assigneeId
+      ? employees.find((e) => e.id === step.assigneeId)
+      : employees.find((e) => e.name === step.assigneeName)
+    return person?.title?.trim() || step.roleLabel
+  }
   const employeeOrgLabel =
     dept?.name ?? org?.department ?? org?.division ?? org?.unit ?? '—'
   const employeeZoneLabel = zone?.name ?? org?.zone ?? '—'
@@ -222,7 +233,7 @@ export function RequestDetail({ request, isHr = false, actions }: { request: Lea
                 <span className={cn('absolute left-[5px] top-[5px] h-2.5 w-2.5 rounded-full ring-2 ring-card', tone.dot)} />
                 <div className={cn('rounded-lg px-3 py-2 border border-border', tone.bg)}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-[13px] font-semibold text-foreground">{s.roleLabel}</p>
+                    <p className="text-[13px] font-semibold text-foreground">{positionForStep(s)}</p>
                     <span className={cn('text-[11px] font-semibold uppercase tracking-wide', tone.text)}>
                       {state.toUpperCase().replace('_', ' ')}
                     </span>
