@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ShieldCheck, Clock, FileText, Lock, CheckCircle, Printer, MailOpen, Eye } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import {
+import { formatDateTime,
   getEmployee,
   getZone,
   getDept,
@@ -168,7 +168,20 @@ export function RequestDetail({ request, isHr = false, actions }: { request: Lea
       <HandoverPanel request={request} />
 
       <div className="rounded-xl border border-border p-4">
+        {request.status === 'approved' && request.isPaid && (
+          <p className={`mb-3 rounded-lg border px-3 py-2 text-[12px] font-semibold ${request.paidMarkedAt ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300' : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200'}`}>
+            {request.paidMarkedAt
+              ? `Imelipwa / Paid: ${formatDateTime(request.paidMarkedAt)} · ${request.paidMarkedByName ?? ''}`
+              : 'Malipo yanasubiri uthibitisho wa uhasibu / Payment awaiting Finance'}
+          </p>
+        )}
         <p className="text-[11px] text-muted-foreground uppercase tracking-wide font-semibold mb-2">Reason</p>
+        {request.leaveReasonName && (
+          <p className="text-sm font-semibold text-foreground mb-1">{request.leaveReasonName}</p>
+        )}
+        {request.destinationCountry && (
+          <p className="text-[12px] text-amber-700 dark:text-amber-300 mb-1">Nje ya nchi / Outside the country: {request.destinationCountry}</p>
+        )}
         <p className="text-sm text-foreground leading-relaxed">
           {request.reason?.trim() || 'Hakuna sababu iliyotolewa. / No reason given.'}
         </p>

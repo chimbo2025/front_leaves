@@ -5,6 +5,7 @@ import { Pencil, Eye, ShieldCheck, Clock, FileText, Wallet, Plus, Workflow, Laye
 import { cn } from '@/lib/utils'
 import { roleLabels, type LeavePolicy, type ApproverRole } from '@/lib/leave'
 import { useLeave, type CreateLeaveTypeInput } from '@/components/leave/leave-context'
+import { LeaveReasonsPanel } from '@/components/leave/leave-reasons-panel'
 import {
   SectionHeading,
   Panel,
@@ -280,11 +281,14 @@ export function PoliciesView() {
       <Tabs
         tabs={[
           { value: 'types', label: 'Leave types, policies & workflows', icon: Layers, badge: leaveTypes.length },
+          { value: 'reasons', label: 'Leave reasons', icon: ClipboardList },
           { value: 'rules', label: 'Eligibility & overlap rules', icon: Scale },
         ]}
         value={tab}
         onChange={setTab}
       />
+
+      {tab === 'reasons' && <LeaveReasonsPanel leaveTypes={leaveTypes} canEdit={canEditPolicy} />}
 
       {tab === 'types' && (
       <Panel

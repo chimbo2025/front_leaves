@@ -16,6 +16,7 @@ import {
   BarChart3,
   History,
   Settings,
+  Wallet,
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react'
@@ -54,6 +55,8 @@ const NAV: { section: string; items: NavItem[] }[] = [
         visible: ({ hasPerm }) => hasPerm('requests.approve') || hasPerm('requests.approve_zone'),
       },
       { id: 'calendar', label: 'Leave Calendar', sw: 'Kalenda', icon: CalendarDays, requires: 'requests.view' },
+      // Everyone: the server returns only the payments the viewer has a part in.
+      { id: 'payouts', label: 'Leave Payments', sw: 'Malipo ya likizo', icon: Wallet, requires: null },
     ],
   },
   {

@@ -94,7 +94,14 @@ const SettingsView = lazy<Record<string, never>>(() =>
   })),
 );
 
+const PayoutsView = lazy<Record<string, never>>(() =>
+  import("@/components/leave/views/payouts").then((m) => ({
+    default: m.PayoutsView,
+  })),
+);
+
 type View =
+  | "payouts"
   | "dashboard"
   | "myleave"
   | "requests"
@@ -134,6 +141,8 @@ function ViewRenderer({
       return <PoliciesView />;
     case "documents":
       return <DocumentsView />;
+    case "payouts":
+      return <PayoutsView />;
     case "delegations":
       return <DelegationsView />;
     case "cases":

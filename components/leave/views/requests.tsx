@@ -42,13 +42,12 @@ import {
   type ApprovalStep,
   type LeaveRequest,
   type LetterData,
-  type LeaveRequestData,
   type Status,
   type LeaveType,
   type Delegation,
   type WorkflowDef,
 } from '@/lib/leave'
-import { ApiError, leaveApi, type ApprovalInsight, type ChainItem } from '@/lib/leave-api'
+import { ApiError, leaveApi, type ChainItem } from '@/lib/leave-api'
 import { useLeave, type EmployeeRow } from '@/components/leave/leave-context'
 import {
   Avatar,
@@ -73,22 +72,20 @@ import {
 } from '@/components/leave/shared'
 import { RequestDetail } from '@/components/leave/request-detail'
 import { ApprovalModal } from '@/components/leave/approval-modal'
-import { HrProcessingModal } from '@/components/leave/hr-processing-modal'
 import { PreviousDecisions } from '@/components/leave/previous-decisions'
 import { RequestLetterView } from '@/components/leave/views/request-letter-view'
+import { LeaveReasonFields } from '@/components/leave/leave-reason-fields'
+import { ApprovalDecisionPanel, approvalStage } from '@/components/leave/approval-decision-panel'
+import { useLeaveReasons } from '@/components/leave/use-leave-reasons'
 import { LetterView, printLetter } from '@/components/leave/views/letter-view'
 
 /** Return-date control applies to the last approver in the chain, regardless of role. */
-function getLastStepRole(request: LeaveRequest): string | null {
-  const steps = request.steps
-  if (!steps.length) return null
-  const last = steps[steps.length - 1]
-  return last.roleLabel ?? String(last.role ?? '') ?? null
-}
-
 interface PartState {
   employeeId: string
   leaveTypeId: string
+  leaveReasonId: string
+  abroad: boolean
+  destinationCountry: string
   startDate: string
   endDate: string
   reason: string
@@ -157,6 +154,9 @@ export function RequestsView({ onNavigate }: { onNavigate?: (v: string) => void 
   const [form, setForm] = useState<PartState>({
     employeeId: supervisorMode ? employees[0]?.id : employeeId,
     leaveTypeId: annualTypeId ?? leaveTypes[0]?.id ?? '',
+    leaveReasonId: '',
+    abroad: false,
+    destinationCountry: '',
     startDate: addDays(TODAY, 21),
     endDate: addDays(TODAY, 30),
     reason: '',
@@ -200,6 +200,8 @@ export function RequestsView({ onNavigate }: { onNavigate?: (v: string) => void 
   const [showApproveRequestLetter, setShowApproveRequestLetter] = useState(false)
   const [approveReturnDate, setApproveReturnDate] = useState(TODAY)
   const [approveIsPaid, setApproveIsPaid] = useState(true)
+  // Days granted; empty means "as implied by the return date".
+  const [approveDays, setApproveDays] = useState('')
   const [approveReferenceNumber, setApproveReferenceNumber] = useState('')
   const [approveLetterBody, setApproveLetterBody] = useState('')
   const [showPreviewLetter, setShowPreviewLetter] = useState(false)
@@ -210,19 +212,11 @@ export function RequestsView({ onNavigate }: { onNavigate?: (v: string) => void 
   const [signatureOpen, setSignatureOpen] = useState(false)
   const [decisionTarget, setDecisionTarget] = useState<{ request: LeaveRequest; decision: 'returned' | 'rejected' } | null>(null)
   const [decisionReason, setDecisionReason] = useState('')
-  const [approvalInsight, setApprovalInsight] = useState<ApprovalInsight | null>(null)
-  const [approvalInsightLoading, setApprovalInsightLoading] = useState(false)
   const [approveComment, setApproveComment] = useState('')
-  // HR is the final processing step: write + dispatch the response letter
-  // before the signature ceremony records the approval.
-  const [hrOpen, setHrOpen] = useState(false)
-  const [pendingLetter, setPendingLetter] = useState<LetterData | null>(null)
   const resetSignature = () => {
     setSignatureOpen(false)
     setApproveComment('')
     setApproveIsPaid(true)
-    setHrOpen(false)
-    setPendingLetter(null)
     setApproveReferenceNumber('')
     setApproveLetterBody('')
     setShowPreviewLetter(false)
@@ -244,22 +238,6 @@ export function RequestsView({ onNavigate }: { onNavigate?: (v: string) => void 
     setDecisionTarget(null)
     setDecisionReason('')
   }
-
-  useEffect(() => {
-    if (!approveTarget?.isFinalStep) {
-      setApprovalInsight(null)
-      setApprovalInsightLoading(false)
-      return
-    }
-    let cancelled = false
-    setApprovalInsight(null)
-    setApprovalInsightLoading(true)
-    leaveApi.requests.approvalInsight(approveTarget.request.id)
-      .then((response) => { if (!cancelled) setApprovalInsight(response.data) })
-      .catch(() => { if (!cancelled) setApprovalInsight(null) })
-      .finally(() => { if (!cancelled) setApprovalInsightLoading(false) })
-    return () => { cancelled = true }
-  }, [approveTarget?.request.id, approveTarget?.isFinalStep])
 
   const employeeById = useMemo(() => new Map(employees.map((e) => [e.id, e])), [employees])
 
@@ -344,16 +322,38 @@ export function RequestsView({ onNavigate }: { onNavigate?: (v: string) => void 
     })
     .filter((x): x is NonNullable<typeof x> => x !== null)
 
+  const { reasonsFor } = useLeaveReasons()
+
+  /** Reason / country checks shared by the create and edit forms. */
+  const reasonProblem = (f: PartState): string | null => {
+    const options = reasonsFor(f.leaveTypeId)
+    if (options.length > 0 && !options.some((r) => String(r.id) === f.leaveReasonId)) {
+      return 'Chagua sababu ya likizo hii (Select the reason for this leave).'
+    }
+    if (f.abroad && !f.destinationCountry.trim()) {
+      return 'Taja nchi utakayotumia likizo (Enter the country you will take the leave in).'
+    }
+    return null
+  }
+
   const submit = () => {
+    const problem = reasonProblem(form)
+    if (problem) {
+      toast.error(problem)
+      return
+    }
+    const country = form.abroad ? form.destinationCountry.trim() : ''
+    // A reason left over from another leave type is never sent.
+    const leaveReasonId = reasonsFor(form.leaveTypeId).some((r) => String(r.id) === form.leaveReasonId) ? form.leaveReasonId : ''
     const occurrences = expandRecurrence(form)
     const targetEmployee = employees.find((row) => row.id === form.employeeId)
     const departmentName = (targetEmployee ? getDept(targetEmployee.departmentId)?.name : undefined) ?? 'Afisi Kuu'
-    const requestLetterBody =
-      form.requestBody.trim() ||
-      generateEmployeeRequestLetterBody(departmentName, typeOf(form.leaveTypeId)?.swahili || typeOf(form.leaveTypeId)?.name || form.leaveTypeId)
+    const requestLetterBody = generateEmployeeRequestLetterBody(departmentName, typeOf(form.leaveTypeId)?.swahili || typeOf(form.leaveTypeId)?.name || form.leaveTypeId, country)
     const scheduled = occurrences.map((o, i) => ({
       employeeId: form.employeeId,
       leaveTypeId: form.leaveTypeId,
+      leaveReasonId: leaveReasonId || undefined,
+      destinationCountry: country || undefined,
       startDate: o.startDate,
       endDate: '',
       reason: occurrences.length > 1
@@ -373,6 +373,9 @@ export function RequestsView({ onNavigate }: { onNavigate?: (v: string) => void 
     setForm({
       employeeId: supervisorMode ? employees[0]?.id : employeeId,
       leaveTypeId: annualTypeId ?? leaveTypes[0]?.id ?? '',
+      leaveReasonId: '',
+      abroad: false,
+      destinationCountry: '',
       startDate: addDays(TODAY, 21),
       endDate: addDays(TODAY, 30),
       reason: '',
@@ -397,21 +400,27 @@ export function RequestsView({ onNavigate }: { onNavigate?: (v: string) => void 
   const nextPending = (r: LeaveRequest) => r.steps.find((s) => s.status === 'pending')
 
   const openEdit = (r: LeaveRequest) => {
-    setEditForm({ employeeId: r.employeeId, leaveTypeId: r.leaveTypeId, startDate: r.startDate, endDate: r.endDate, reason: r.reason, requestBody: r.requestBody ?? '', documentName: '', documentFiles: [], repeat: 'once', repeatCount: 2, isHalfDay: r.isHalfDay ?? false, emergency: r.emergency ?? false, emergencyReason: r.emergencyReason ?? '' })
+    setEditForm({ employeeId: r.employeeId, leaveTypeId: r.leaveTypeId, leaveReasonId: r.leaveReasonId ?? '', abroad: Boolean(r.destinationCountry), destinationCountry: r.destinationCountry ?? '', startDate: r.startDate, endDate: r.endDate, reason: r.reason, requestBody: r.requestBody ?? '', documentName: '', documentFiles: [], repeat: 'once', repeatCount: 2, isHalfDay: r.isHalfDay ?? false, emergency: r.emergency ?? false, emergencyReason: r.emergencyReason ?? '' })
     setEditTarget(r)
   }
 
   const saveEdit = () => {
     if (!editTarget) return
+    const problem = reasonProblem(editForm)
+    if (problem) {
+      toast.error(problem)
+      return
+    }
+    const country = editForm.abroad ? editForm.destinationCountry.trim() : ''
     const targetEmployee = employees.find((row) => row.id === editForm.employeeId)
     const departmentName = (targetEmployee ? getDept(targetEmployee.departmentId)?.name : undefined) ?? 'Afisi Kuu'
     updateRequest(editTarget.id, {
       startDate: editForm.startDate,
       endDate: '',
       reason: editForm.reason,
-      requestBody:
-        editForm.requestBody.trim() ||
-        generateEmployeeRequestLetterBody(departmentName, typeOf(editForm.leaveTypeId)?.swahili || typeOf(editForm.leaveTypeId)?.name || editForm.leaveTypeId),
+      requestBody: generateEmployeeRequestLetterBody(departmentName, typeOf(editForm.leaveTypeId)?.swahili || typeOf(editForm.leaveTypeId)?.name || editForm.leaveTypeId, country),
+      leaveReasonId: reasonsFor(editForm.leaveTypeId).some((r) => String(r.id) === editForm.leaveReasonId) ? editForm.leaveReasonId : undefined,
+      destinationCountry: country || undefined,
       isHalfDay: editForm.isHalfDay,
     })
     setEditTarget(null)
@@ -445,37 +454,31 @@ export function RequestsView({ onNavigate }: { onNavigate?: (v: string) => void 
     : 0
 
   const currentApprovalStep = approveTarget ? nextPending(approveTarget.request) : undefined
-  const lastStepRole = approveTarget ? getLastStepRole(approveTarget.request) : null
-  const hrFinal = Boolean(
-    approveTarget
-    && approveTarget.isFinalStep
-    && lastStepRole === 'HR',
-  )
 
-  const toHrRequestData = (r: LeaveRequest): LeaveRequestData => ({
-    id: r.id,
-    employeeName: employeeById.get(r.employeeId)?.name ?? r.employeeId,
-    leaveType: typeOf(r.leaveTypeId)?.name ?? r.leaveTypeId,
-    startDate: r.startDate,
-    endDate: approveReturnDate || r.endDate,
-    returnDate: approveReturnDate,
-    requestedDays: approvalProposedDays || r.days,
-    isPaidLeave: approveIsPaid,
-    approvers: r.steps
-      .filter((step) => Boolean(step.assigneeId))
-      .map((step) => ({
-        name: step.assigneeName || '—',
-        role: step.roleLabel || String(step.role ?? ''),
-        roleCode: step.role,
-        id: step.assigneeId,
-      })),
-  })
+  const stage = approveTarget ? approvalStage(approveTarget.request, approveTarget.isFinalStep) : null
+  const grantedDays = stage?.assessed
+    ? approveTarget?.request.approvedDays ?? approveTarget?.request.days ?? 0
+    : Number(approveDays) || approvalProposedDays
+
+  const openApproval = (r: LeaveRequest) => {
+    const index = r.steps.findIndex((s) => s.status === 'pending')
+    if (index < 0) return
+    resetSignature()
+    // Later steps stay queued, so "final" means nothing actionable remains.
+    setApproveTarget({ request: r, stepOrder: r.steps[index].order, isFinalStep: r.steps.slice(index + 1).every((s) => s.status === 'skipped') })
+    // A date already set (by HR) is what later approvers work with.
+    setApproveReturnDate(r.endDate || (r.startDate >= TODAY ? r.startDate : TODAY))
+    setApproveDays('')
+    setApproveIsPaid(r.isPaid ?? true)
+    setApproveReferenceNumber(r.referenceNumber ?? '')
+    setApproveLetterBody(r.letterBody ?? `Ombi lako la ${typeOf(r.leaveTypeId)?.name ?? r.leaveTypeId} la mwaka ${new Date().getFullYear()} limeidhinishwa.\n\nKipindi cha likizo: ${fmt(r.startDate)} hadi ${r.endDate ? fmt(r.endDate) : '—'} (${r.approvedDays ?? r.days} siku). Tarehe ya kurudi kazini: ${r.endDate ? fmt(r.endDate) : '—'}.\n\nAhsante.`)
+  }
 
   const buildMenu = (r: LeaveRequest): RowMenuItem[] => {
     const items: RowMenuItem[] = [{ icon: Eye, label: 'View details', onClick: () => setDetail(r) }]
     const step = nextPending(r)
     if (canAct(r) && step) {
-      items.push({ icon: Check, label: 'Approve', onClick: () => { setApproveTarget({ request: r, stepOrder: step.order, isFinalStep: r.steps.filter((s) => s.status === 'pending').length === 1 }); setApproveReturnDate(r.startDate >= TODAY ? r.startDate : TODAY); setApproveReferenceNumber(r.referenceNumber ?? ''); setApproveLetterBody(r.letterBody ?? `Ombi lako la ${typeOf(r.leaveTypeId)?.name ?? r.leaveTypeId} la mwaka ${new Date().getFullYear()} limeidhinishwa.\n\nKipindi cha likizo: ${fmt(r.startDate)} hadi ${r.endDate ? fmt(r.endDate) : '—'} (${r.days} siku). Tarehe ya kurudi kazini: ${r.endDate ? fmt(r.endDate) : '—'}.\n\nAhsante.`); resetSignature() } })
+      items.push({ icon: Check, label: 'Approve', onClick: () => openApproval(r) })
       items.push({ icon: RotateCcw, label: 'Return to applicant', onClick: () => requestDecision(r, 'returned') })
       items.push({ icon: X, label: 'Reject', tone: 'danger', onClick: () => requestDecision(r, 'rejected') })
     }
@@ -734,17 +737,21 @@ export function RequestsView({ onNavigate }: { onNavigate?: (v: string) => void 
             label="Leave type"
             value={form.leaveTypeId}
             onChange={(e) => {
-              const newLeaveTypeId = e.target.value
-              const leaveType = typeOf(newLeaveTypeId)
-              const deptName = getDept(employee.departmentId)?.name ?? '—'
-              const generated = generateEmployeeRequestLetterBody(deptName, leaveType?.swahili || leaveType?.name || newLeaveTypeId)
-              setForm({ ...form, leaveTypeId: newLeaveTypeId, requestBody: generated })
+              setForm({ ...form, leaveTypeId: e.target.value, leaveReasonId: '' })
             }}
           >
             {leaveOptions.map((o) => (
               <option key={o.value} value={o.value}>{o.label}</option>
             ))}
           </SelectInput>
+
+          <LeaveReasonFields
+            reasons={reasonsFor(form.leaveTypeId)}
+            reasonId={form.leaveReasonId}
+            abroad={form.abroad}
+            country={form.destinationCountry}
+            onChange={(patch) => setForm((f) => ({ ...f, ...patch }))}
+          />
 
           <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-warm dark:bg-muted/30 px-3 py-2.5">
             {(() => {
@@ -926,7 +933,7 @@ export function RequestsView({ onNavigate }: { onNavigate?: (v: string) => void 
             </div>
           ) : detail && canAct(detail) && nextPending(detail) ? (
             <div className="flex flex-wrap items-center gap-2">
-              <Btn variant="emerald" onClick={() => { const s = nextPending(detail)!; setApproveTarget({ request: detail, stepOrder: s.order, isFinalStep: detail.steps.filter((step) => step.status === 'pending').length === 1 }); setApproveReturnDate(detail.startDate >= TODAY ? detail.startDate : TODAY); setApproveReferenceNumber(detail.referenceNumber ?? ''); setApproveLetterBody(detail.letterBody ?? `Ombi lako la ${typeOf(detail.leaveTypeId)?.name ?? detail.leaveTypeId} la mwaka ${new Date().getFullYear()} limeidhinishwa.\n\nKipindi cha likizo: ${fmt(detail.startDate)} hadi ${detail.endDate ? fmt(detail.endDate) : '—'} (${detail.days} siku). Tarehe ya kurudi kazini: ${detail.endDate ? fmt(detail.endDate) : '—'}.\n\nAhsante.`); resetSignature(); setDetail(null) }}>
+              <Btn variant="emerald" onClick={() => { openApproval(detail); setDetail(null) }}>
                 <Check className="w-3.5 h-3.5" /> Approve
               </Btn>
               <Btn variant="outline" className="border-orange-300 text-orange-700 hover:bg-orange-50 dark:text-orange-300 dark:hover:bg-orange-950" onClick={() => { const d = detail; setDetail(null); requestDecision(d, 'returned') }}>
@@ -974,6 +981,13 @@ export function RequestsView({ onNavigate }: { onNavigate?: (v: string) => void 
               <label className="flex items-center gap-2 text-[12px] text-foreground">
                 <input type="checkbox" checked={editForm.isHalfDay} onChange={(e) => setEditForm({ ...editForm, isHalfDay: e.target.checked })} className="accent-teal-700" /> Half-day request
               </label>
+              <LeaveReasonFields
+                reasons={reasonsFor(editForm.leaveTypeId)}
+                reasonId={editForm.leaveReasonId}
+                abroad={editForm.abroad}
+                country={editForm.destinationCountry}
+                onChange={(patch) => setEditForm((f) => ({ ...f, ...patch }))}
+              />
               <TextArea label="Comments/Sababu" value={editForm.reason} onChange={(e) => setEditForm({ ...editForm, reason: e.target.value })} rows={3} />
             </>
           )}
@@ -1039,7 +1053,11 @@ export function RequestsView({ onNavigate }: { onNavigate?: (v: string) => void 
         open={approveTarget !== null}
         onClose={() => { setApproveTarget(null); resetSignature(); setShowApproveRequestLetter(false) }}
         title={approveTarget ? `Idhinisha / Approve ${approveTarget.request.ref}` : 'Approve request'}
-        subtitle={approveTarget?.isFinalStep && lastStepRole === 'HR' ? 'Mwidhinishaji wa mwisho huweka tarehe ya kurudi kazini na muda wa likizo. / The final approver (HR) sets the return date and granted duration.' : approveTarget?.isFinalStep || lastStepRole ? 'Mwidhinishaji wa mwisho huweka tarehe ya kurudi kazini na mudo wa likizo. / The final approver sets the return date and granted duration.' : 'Rekodi uamuzi wako — tarehe ya kurudi na muda zinahifadhiwa kwa mwidhinishaji wa mwisho. / Record your decision.'}
+        subtitle={stage?.decides && stage.isHr
+          ? 'HR: kagua kumbukumbu, weka tarehe ya kurudi, siku na malipo. / HR sets the return date, days and payment.'
+          : stage?.writesLetter
+            ? 'Andaa barua ya majibu. / Prepare the response letter.'
+            : 'Rekodi uamuzi wako na maoni. / Record your decision and comments.'}
         size="xl"
       >
         {approveTarget && (
@@ -1050,6 +1068,11 @@ export function RequestsView({ onNavigate }: { onNavigate?: (v: string) => void 
                 <p className="text-[12px] font-semibold text-foreground">
                   {typeOf(approveTarget.request.leaveTypeId)?.name} — imependekezwa kuanzia {fmtShort(approveTarget.request.startDate)}
                 </p>
+                {(approveTarget.request.leaveReasonName || approveTarget.request.destinationCountry) && (
+                  <p className="text-[11px] font-semibold text-foreground mt-0.5">
+                    {[approveTarget.request.leaveReasonName, approveTarget.request.destinationCountry && `Nchi: ${approveTarget.request.destinationCountry}`].filter(Boolean).join(' · ')}
+                  </p>
+                )}
                 <p className="text-[11px] text-muted-foreground mt-0.5">
                   {approveTarget.request.reason || 'Hakuna sababu iliyotolewa. / No reason given.'}
                 </p>
@@ -1062,25 +1085,19 @@ export function RequestsView({ onNavigate }: { onNavigate?: (v: string) => void 
                     </Btn>
                   </div>
               </div>
-              {approveTarget.isFinalStep && (
-                <>
-                  <TextInput
-                    type="date"
-                    label="Tarehe ya kurudi kazini"
-                    hint="Siku ambayo mfanyakazi anarudi kazini — siku za likizo huhesabiwa hadi siku inayotangulia."
-                    value={approveReturnDate}
-                    onChange={(e) => setApproveReturnDate(e.target.value)}
-                  />
-                  <p className="text-[12px] font-mono text-foreground">
-                    {approveReturnDate ? `≈ ${fmtShort(approveTarget.request.startDate)} → ${fmtShort(approveReturnDate)} · siku ${approvalProposedDays}` : 'Weka tarehe ya kurudi ili kutoa likizo.'}
-                  </p>
-                  <label className="flex items-center gap-2 text-[12px] font-semibold text-foreground">
-                    <input type="checkbox" checked={approveIsPaid} onChange={(e) => setApproveIsPaid(e.target.checked)} className="h-4 w-4 rounded border-border" />
-                    Likizo hii italipwa / This leave is paid
-                  </label>
-                </>
+              {stage && (
+                <ApprovalDecisionPanel
+                  request={approveTarget.request}
+                  stage={stage}
+                  returnDate={approveReturnDate}
+                  onReturnDate={setApproveReturnDate}
+                  proposedDays={approvalProposedDays}
+                  days={approveDays}
+                  onDays={setApproveDays}
+                  isPaid={approveIsPaid}
+                  onPaid={setApproveIsPaid}
+                />
               )}
-              {/* Insight boxes removed — balance and payment-cycle guidance are no longer shown here. */}
               <TextArea
                 label="Maoni ya uamuzi (yanahifadhiwa)"
                 value={approveComment}
@@ -1089,10 +1106,8 @@ export function RequestsView({ onNavigate }: { onNavigate?: (v: string) => void 
                 placeholder="Maoni ya hiari kwa mwombaji…"
               />
 
-              {/* Response Letter preparation fields — only the final approver
-                  (the officer who actually writes and issues the letter) sees
-                  the reference number and letter body. */}
-              {approveTarget.isFinalStep && (
+              {/* Response letter: the HR letter step, or the final approver when there is none. */}
+              {stage?.writesLetter && (
                 <div className="space-y-3 border-t border-border pt-4">
                   <TextInput
                     label="Kumb. Na / Reference Number"
@@ -1120,7 +1135,7 @@ export function RequestsView({ onNavigate }: { onNavigate?: (v: string) => void 
             </div>
 
             <div className="flex items-center justify-between gap-2">
-              {approveTarget.isFinalStep && (
+              {stage?.writesLetter && (
                 <Btn
                   variant="outline"
                   type="button"
@@ -1134,16 +1149,10 @@ export function RequestsView({ onNavigate }: { onNavigate?: (v: string) => void 
                 <Btn variant="outline" onClick={() => { setApproveTarget(null); resetSignature() }}>Cancel</Btn>
                 <Btn
                   variant="emerald"
-                  disabled={approveTarget?.isFinalStep === true && !approveReturnDate}
-                  onClick={() => {
-                    if (approveTarget && approveTarget.isFinalStep && nextPending(approveTarget.request)?.role === 'HR') {
-                      setHrOpen(true)
-                    } else {
-                      setSignatureOpen(true)
-                    }
-                  }}
+                  disabled={(stage?.decides === true && !approveReturnDate) || (stage?.writesLetter === true && (!approveReferenceNumber.trim() || !approveLetterBody.trim()))}
+                  onClick={() => setSignatureOpen(true)}
                 >
-                  <Check className="w-3.5 h-3.5" /> Grant leave
+                  <Check className="w-3.5 h-3.5" /> {approveTarget.isFinalStep ? 'Grant leave' : stage?.decides && stage.isHr ? 'Tuma uamuzi / Send to next approver' : stage?.writesLetter ? 'Tuma barua / Send letter' : 'Approve / Pitisha'}
                 </Btn>
               </div>
             </div>
@@ -1158,26 +1167,12 @@ export function RequestsView({ onNavigate }: { onNavigate?: (v: string) => void 
                 const target = approveTarget
                 setSignatureOpen(false)
                 if (!target) return
-                decide(target.request.id, target.stepOrder, 'approved', approveComment.trim() || undefined, target.isFinalStep ? approveReturnDate : undefined, path, hash, approveIsPaid, { referenceNumber: approveReferenceNumber.trim() || pendingLetter?.referenceNumber || '', approvedDays: (pendingLetter?.approvedDays && pendingLetter.approvedDays > 0) ? pendingLetter.approvedDays : (approvalProposedDays > 0 ? approvalProposedDays : (target.request.days > 0 ? target.request.days : null)), letterBody: approveLetterBody.trim() || pendingLetter?.letterBody || '' })
+                decide(target.request.id, target.stepOrder, 'approved', approveComment.trim() || undefined, stage?.decides ? approveReturnDate : undefined, path, hash, stage?.decides ? approveIsPaid : undefined, { referenceNumber: stage?.writesLetter ? approveReferenceNumber.trim() : '', approvedDays: stage?.decides && grantedDays > 0 ? grantedDays : null, letterBody: stage?.writesLetter ? approveLetterBody.trim() : '' })
                 resetSignature()
                 setApproveTarget(null)
               }}
             />
 
-            {/* HR final processing: official reference, granted-day override
-                and the response letter, dispatched with the final approval. */}
-            {hrFinal && (
-              <HrProcessingModal
-                open={hrOpen}
-                onClose={() => setHrOpen(false)}
-                request={toHrRequestData(approveTarget.request)}
-                onDispatch={(letter) => {
-                  setPendingLetter(letter)
-                  setHrOpen(false)
-                  setSignatureOpen(true)
-                }}
-              />
-            )}
           </>
         )}
       </Modal>
@@ -1209,17 +1204,14 @@ export function RequestsView({ onNavigate }: { onNavigate?: (v: string) => void 
                   createdAt: approveTarget.request.createdAt,
                   documents: approveTarget.request.documents,
                   steps: approveTarget.request.steps,
-                  isPaid: approveTarget.request.isPaid,
+                  isPaid: stage?.decides ? approveIsPaid : approveTarget.request.isPaid,
                   employeeOrg: approveTarget.request.employeeOrg,
                 }}
                 letter={{
                   referenceNumber: approveReferenceNumber,
-                  approvedDays: approvalProposedDays > 0 ? approvalProposedDays : approveTarget.request.days,
+                  approvedDays: grantedDays > 0 ? grantedDays : approveTarget.request.days,
                   letterBody: approveLetterBody,
                 }}
-                approvers={approveTarget.request.steps
-                  .filter((s) => Boolean(s.assigneeName))
-                  .map((s) => ({ name: s.assigneeName, role: s.roleLabel, roleCode: s.role, id: s.assigneeId }))}
               />
             </div>
             <div className="mt-3 flex justify-between">

@@ -100,7 +100,7 @@ export function RequestLetterView({ request, signatures = [], chain = [] }: Requ
 
   // Fixed Swahili application paragraph, built from the employee's live
   // organisation (department/division/unit) and the selected leave type.
-  const applicationText = generateEmployeeRequestLetterBody(organisation, leaveName)
+  const applicationText = generateEmployeeRequestLetterBody(organisation, leaveName, request.destinationCountry)
 
   // The approval chain and signature seals are fetched from the backend (the
   // HR-configured workflow) whenever the caller did not supply them — e.g. the
@@ -133,6 +133,8 @@ export function RequestLetterView({ request, signatures = [], chain = [] }: Requ
 
   const facts: [string, string][] = [
     ['Aina ya likizo', leaveName],
+    ...(request.leaveReasonName ? ([['Sababu ya likizo', request.leaveReasonName]] as [string, string][]) : []),
+    ...(request.destinationCountry ? ([['Nchi ya likizo', request.destinationCountry]] as [string, string][]) : []),
     ['Kipindi', period],
     ['Muda', request.days > 0 ? `${request.days} siku` : 'Utaamuliwa na mwidhinishaji wa mwisho'],
     ['Hali ya uamuzi', approved ? 'Imeidhinishwa' : rejected ? 'Imekataliwa' : 'Inasubiri'],
@@ -194,6 +196,10 @@ export function RequestLetterView({ request, signatures = [], chain = [] }: Requ
       <div className="letter-sans" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 24, marginTop: 18, fontSize: 13 }}>
         <div>
           <div style={{ border: `2px solid ${outcomeColor}`, color: outcomeColor, borderRadius: 8, padding: '5px 12px', fontWeight: 700, display: 'inline-block', marginTop: 12, fontSize: 13 }}>{outcome}</div>
+          {/* The stamp reads "APPROVED", so only an approved request carries it. */}
+          {approved && (
+            <img src="/stamp.jfif" alt="Muhuri: Imeidhinishwa" style={{ display: 'block', width: 120, height: 'auto', marginTop: 10, mixBlendMode: 'multiply' }} />
+          )}
         </div>
         <div style={{ textAlign: 'right', lineHeight: 1.55 }}>
           <div style={{ fontSize: 15, fontWeight: 700, color: ACCENT }}>{employeeName}</div>

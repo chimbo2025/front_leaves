@@ -466,6 +466,9 @@ export interface RequestCompact {
   reference_number?: string | null
   employee_id: string | null
   leave_type_id: string
+  leave_reason_id?: number | null
+  leave_reason_name?: string | null
+  destination_country?: string | null
   policy_id: string | null
   start_date: string
   end_date: string | null
@@ -475,6 +478,9 @@ export interface RequestCompact {
   letter_body?: string | null
   letter_issued_at?: string | null
   is_paid?: boolean | null
+  paid_marked_at?: string | null
+  paid_marked_by_name?: string | null
+  payment_note?: string | null
   reason: string | null
   status: string
   current_owner_id: string | null
@@ -498,6 +504,9 @@ export interface RequestDto {
   reference_number?: string | null
   employee_id: string | null
   leave_type_id: string
+  leave_reason_id?: number | null
+  leave_reason_name?: string | null
+  destination_country?: string | null
   policy_id: string | null
   start_date: string
   end_date: string | null
@@ -507,6 +516,9 @@ export interface RequestDto {
   letter_body?: string | null
   letter_issued_at?: string | null
   is_paid?: boolean | null
+  paid_marked_at?: string | null
+  paid_marked_by_name?: string | null
+  payment_note?: string | null
   is_half_day: boolean
   is_emergency_exception: boolean
   exception_reason: string | null
@@ -534,6 +546,8 @@ export interface SignatureSeal {
   actor_id: string
   actor_name: string | null
   approval_action: 'approved' | 'rejected' | 'returned'
+  /** Role of the workflow step this seal signed. */
+  step_role?: string | null
   signature_type: 'digital' | 'wet_ink_reference'
   signature_hash: string
   signature_hash_prefix: string
@@ -576,7 +590,50 @@ export interface ChainItem {
   note: string | null
 }
 
+/** One earlier leave record of the requester, shown during the HR assessment. */
+export interface LeaveHistoryRow {
+  id: number
+  ref: string
+  leave_type: string | null
+  reason: string | null
+  start_date: string | null
+  end_date: string | null
+  days: number | null
+  status: string
+  is_paid: boolean | null
+  paid_marked_at: string | null
+}
+
+/** A row of the paid-leave register. */
+export interface PayoutRow {
+  id: number
+  ref: string
+  reference_number: string | null
+  employee_id: string | null
+  employee_name: string | null
+  employee_title: string | null
+  department: string | null
+  zone: string | null
+  leave_type_id: string
+  leave_type: string | null
+  start_date: string | null
+  end_date: string | null
+  days: number | null
+  approved_days: number | null
+  reason: string | null
+  letter_body: string | null
+  letter_issued_at: string | null
+  decided_at: string | null
+  is_paid: boolean
+  status: string
+  paid_marked_at: string | null
+  paid_marked_by_name: string | null
+  payment_note: string | null
+  assignments: { role: string; assignee_id: string | null; assignee_name: string | null; status: string }[]
+}
+
 export interface ApprovalInsight {
+  history?: LeaveHistoryRow[]
   annual_balance: { accrued: number; used: number; remaining: number; carryOver: number } | null
   annual_request_number: number | null
   payment_eligible: boolean
@@ -637,7 +694,38 @@ export interface DocumentDto {
   uploaded_at: string
 }
 
+/** Statutory reason configured for a leave type (HR-managed). */
+export interface LeaveReasonDto {
+  id: number
+  leave_type_id: string
+  code: string
+  name: string
+  description: string | null
+  maximum_days: number | null
+  period_type: string | null
+  requires_document: boolean
+  active: boolean
+}
+
+export interface LeaveReasonInput {
+  leave_type_id: string
+  name: string
+  description?: string | null
+  maximum_days?: number | null
+  active?: boolean
+}
+
+/** A "copy to" (NAKALA) recipient of the response letter. */
+export interface NakalaRecipient {
+  id: string
+  name: string
+  position: string | null
+  role: string
+}
+
 export interface StoreLeaveRequestInput {
+  leave_reason_id?: number | null
+  destination_country?: string | null
   leave_type_id: string
   start_date: string
   end_date?: string | null
@@ -1147,6 +1235,13 @@ export const leaveApi = {
       request<{ data: LeaveTypeDto }>(`/leave/types/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
     /** Delete — the API refuses types carrying history (422) and removes their policies + workflow. */
     destroyType: (id: string) => request<{ message: string }>(`/leave/types/${id}`, { method: 'DELETE' }),
+    /** Active reasons; `all` also lists inactive ones for policy editors. */
+    reasons: (all = false) => request<{ data: LeaveReasonDto[] }>(`/leave/reasons${all ? '?all=1' : ''}`),
+    storeReason: (body: LeaveReasonInput) =>
+      request<{ data: LeaveReasonDto }>('/leave/reasons', { method: 'POST', body: JSON.stringify(body) }),
+    updateReason: (id: number, body: Partial<Omit<LeaveReasonInput, 'leave_type_id'>>) =>
+      request<{ data: LeaveReasonDto }>(`/leave/reasons/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+    destroyReason: (id: number) => request<{ message: string }>(`/leave/reasons/${id}`, { method: 'DELETE' }),
     currentPolicies: () => request<{ data: PolicyCompactDto[] }>('/leave/policies/current'),
     policyHistory: (leaveTypeId: string) => request<{ data: PolicyDto[] }>(`/leave/policies/${leaveTypeId}/history`),
     myBalance: () => request<{ data: Record<string, BalanceDto> }>('/leave/balance'),
@@ -1174,6 +1269,8 @@ export const leaveApi = {
       request<DecideResponse>(`/requests/${id}/decide`, { method: 'POST', body: JSON.stringify(body) }),
     /** Approval signature seals for the letter — one per recorded decision, with the stored ceremony image inlined as a data URL. */
     signaturesFor: (id: number | string) => request<{ data: SignatureSeal[] }>(`/requests/${id}/signatures`),
+    /** NAKALA recipients, resolved server-side from the approval chain and org structure. */
+    nakala: (id: number | string) => request<{ data: NakalaRecipient[] }>(`/requests/${id}/nakala`),
     withdraw: (id: number | string, body: { reason?: string } = {}) =>
       request<{ data: RequestDto }>(`/requests/${id}/withdraw`, { method: 'POST', body: JSON.stringify(body) }),
     /** Hard delete — drafts only; the API keeps submitted history forever. */
@@ -1449,6 +1546,11 @@ export const leaveApi = {
     ) => request<ReportPage<PaymentCaseRow | PaymentPairRow>>(`/reports/payment/${kind}${qs(params ?? {})}`),
     paymentHistory: (employeeId: string, params?: ReportFilters) =>
       request<ReportPage<PaymentCaseRow>>(`/reports/payment/employees/${employeeId}/history${qs(params ?? {})}`),
+  },
+  payouts: {
+    list: () => request<{ data: PayoutRow[]; can_mark: boolean }>('/leave-payouts'),
+    markPaid: (id: number, note?: string | null) =>
+      request<{ data: PayoutRow }>(`/leave-payouts/${id}/mark-paid`, { method: 'POST', body: JSON.stringify({ note }) }),
   },
   leavePayments: {
     list: () => request<{ data: LeavePaymentCaseDto[] }>('/leave-payments'),

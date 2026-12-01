@@ -67,6 +67,8 @@ import { useAuth } from '@/lib/auth'
 interface NewRequestInput {
   employeeId: string
   leaveTypeId: string
+  leaveReasonId?: string
+  destinationCountry?: string
   startDate: string
   endDate: string
   reason: string
@@ -271,7 +273,7 @@ interface LeaveContextValue {
   eligibility: EligibilityDto[]
   orgEligibility: OrgEligibility | null
   submitRequest: (input: NewRequestInput) => LeaveRequest
-  updateRequest: (requestId: string, patch: Partial<Pick<LeaveRequest, 'startDate' | 'endDate' | 'reason' | 'requestBody' | 'isHalfDay'>>) => void
+  updateRequest: (requestId: string, patch: Partial<Pick<LeaveRequest, 'startDate' | 'endDate' | 'reason' | 'requestBody' | 'isHalfDay' | 'leaveReasonId' | 'destinationCountry'>>) => void
   decide: (requestId: string, stepOrder: number, decision: 'approved' | 'rejected' | 'returned', comments?: string, endDate?: string, signaturePath?: string, signatureHash?: string, isPaid?: boolean | null, letter?: LetterData | null) => void
   resubmit: (requestId: string, documentName?: string) => void
   withdrawRequest: (requestId: string, reason?: string) => void
@@ -490,6 +492,9 @@ function requestFromRaw(d: RequestDto, slaByRole: Record<string, number>): Leave
     employeeId: d.employee_id ?? '',
     employeeOrg: employeeOrgFromDto(d.employee_org),
     leaveTypeId: d.leave_type_id,
+    leaveReasonId: d.leave_reason_id != null ? String(d.leave_reason_id) : undefined,
+    leaveReasonName: d.leave_reason_name ?? undefined,
+    destinationCountry: d.destination_country ?? undefined,
     policyId: d.policy_id ?? '',
     startDate: day(d.start_date),
     endDate: day(d.end_date),
@@ -504,6 +509,8 @@ function requestFromRaw(d: RequestDto, slaByRole: Record<string, number>): Leave
     decidedAt: day(d.decided_at) || undefined,
     signaturePath: d.signature_path ?? undefined,
     isPaid: d.is_paid ?? undefined,
+    paidMarkedAt: d.paid_marked_at ?? undefined,
+    paidMarkedByName: d.paid_marked_by_name ?? undefined,
     referenceNumber: d.reference_number ?? undefined,
     approvedDays: d.approved_days ?? undefined,
     requestBody: d.request_body ?? undefined,
@@ -537,6 +544,10 @@ function requestFromResource(prev: LeaveRequest | null, r: RequestCompact, chain
     employeeId: r.employee_id ?? prev?.employeeId ?? '',
     employeeOrg: employeeOrgFromDto(r.employee_org) ?? prev?.employeeOrg,
     leaveTypeId: r.leave_type_id,
+    // The server value wins even when null: editing a draft can clear these.
+    leaveReasonId: r.leave_reason_id === undefined ? prev?.leaveReasonId : r.leave_reason_id === null ? undefined : String(r.leave_reason_id),
+    leaveReasonName: r.leave_reason_name === undefined ? prev?.leaveReasonName : r.leave_reason_name ?? undefined,
+    destinationCountry: r.destination_country === undefined ? prev?.destinationCountry : r.destination_country ?? undefined,
     policyId: r.policy_id ?? prev?.policyId ?? '',
     startDate: day(r.start_date) || prev?.startDate || TODAY,
     endDate: day(r.end_date) || prev?.endDate || '',
@@ -551,6 +562,8 @@ function requestFromResource(prev: LeaveRequest | null, r: RequestCompact, chain
     decidedAt: day(r.decided_at) || prev?.decidedAt,
     signaturePath: r.signature_path ?? prev?.signaturePath,
     isPaid: r.is_paid ?? prev?.isPaid,
+    paidMarkedAt: r.paid_marked_at ?? prev?.paidMarkedAt,
+    paidMarkedByName: r.paid_marked_by_name ?? prev?.paidMarkedByName,
     referenceNumber: r.reference_number ?? prev?.referenceNumber,
     approvedDays: r.approved_days ?? prev?.approvedDays,
     requestBody: r.request_body ?? prev?.requestBody,
@@ -774,6 +787,7 @@ const NOTIFICATION_KINDS: Record<string, NotificationItem['kind']> = {
   policy: 'policy',
   // Letter dispatch and payment hand-off notifications.
   letter_dispatched: 'approved',
+  leave_paid: 'approved',
   payment_handoff: 'policy',
   // Raw aliases emitted by the seeded/demo notification rows so they do not
   // fall through to the 'policy' default.
@@ -1548,6 +1562,8 @@ export function LeaveProvider({ children }: { children: React.ReactNode }) {
         ref: '…',
         employeeId: input.employeeId,
         leaveTypeId: input.leaveTypeId,
+        leaveReasonId: input.leaveReasonId,
+        destinationCountry: input.destinationCountry,
         policyId: policy.id,
         startDate: input.startDate,
         endDate: input.endDate,
@@ -1567,6 +1583,8 @@ export function LeaveProvider({ children }: { children: React.ReactNode }) {
         const created = await safe(
           leaveApi.requests.create({
             leave_type_id: input.leaveTypeId,
+            leave_reason_id: input.leaveReasonId ? Number(input.leaveReasonId) : null,
+            destination_country: input.destinationCountry || null,
             start_date: input.startDate,
             end_date: input.endDate || null,
             is_half_day: input.isHalfDay,
@@ -1597,7 +1615,7 @@ export function LeaveProvider({ children }: { children: React.ReactNode }) {
   )
 
   const updateRequest = React.useCallback(
-    (requestId: string, patch: Partial<Pick<LeaveRequest, 'startDate' | 'endDate' | 'reason' | 'requestBody' | 'isHalfDay'>>) => {
+    (requestId: string, patch: Partial<Pick<LeaveRequest, 'startDate' | 'endDate' | 'reason' | 'requestBody' | 'isHalfDay' | 'leaveReasonId' | 'destinationCountry'>>) => {
       const req = requests.find((r) => r.id === requestId)
       if (!req) return
       if (!EDITABLE_STATUSES.includes(req.status)) {
@@ -1608,6 +1626,8 @@ export function LeaveProvider({ children }: { children: React.ReactNode }) {
         leaveApi.requests
           .update(requestId, {
             leave_type_id: req.leaveTypeId,
+            leave_reason_id: Number(('leaveReasonId' in patch ? patch.leaveReasonId : req.leaveReasonId) ?? 0) || null,
+            destination_country: ('destinationCountry' in patch ? patch.destinationCountry : req.destinationCountry) || null,
             start_date: patch.startDate ?? req.startDate,
             end_date: patch.endDate ?? (req.endDate || null),
             is_half_day: patch.isHalfDay,

@@ -195,6 +195,11 @@ export interface LeaveRequest {
   /** Server-side org snapshot for this employee (letters). */
   employeeOrg?: EmployeeOrgSnapshot
   leaveTypeId: string
+  /** Statutory reason for the leave type, with its name as filed. */
+  leaveReasonId?: string
+  leaveReasonName?: string
+  /** Set when the leave is spent outside the country. */
+  destinationCountry?: string
   policyId: string
   startDate: string
   endDate: string
@@ -207,6 +212,9 @@ export interface LeaveRequest {
   letterBody?: string
   letterIssuedAt?: string
   isPaid?: boolean | null
+  /** When Finance recorded the payment (ISO date-time), and who did. */
+  paidMarkedAt?: string
+  paidMarkedByName?: string
   isHalfDay?: boolean
   emergency?: boolean
   emergencyReason?: string
@@ -507,6 +515,23 @@ export function fmtShort(s: string): string {
   return fmt(s)
 }
 
+/** Date and time in the viewer's local timezone, e.g. 01/12/2026 14:05. */
+export function formatDateTime(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  const two = (n: number) => String(n).padStart(2, '0')
+  return `${two(d.getDate())}/${two(d.getMonth() + 1)}/${d.getFullYear()} ${two(d.getHours())}:${two(d.getMinutes())}`
+}
+
+export function isHrStep(step: Pick<ApprovalStep, 'role'>): boolean {
+  return /^(hr|hr_reviewer)$/i.test(String(step.role))
+}
+
+/** True once an HR step on the chain has approved (period and payment are set). */
+export function hrHasAssessed(request: Pick<LeaveRequest, 'steps'>): boolean {
+  return request.steps.some((s) => isHrStep(s) && (s.decision ?? s.status) === 'approved')
+}
+
 export function tenureMonths(hireDate: string): number {
   const h = toDate(hireDate)
   const t = toDate(TODAY)
@@ -634,8 +659,10 @@ export function checkLeaveSubmissionWindow(
  * Pre-defined request letter body for the employee's application.
  * Auto-generated from the employee's department and the selected leave type.
  */
-export function generateEmployeeRequestLetterBody(department: string, leaveType: string): string {
-  return `Mimi ni mfanya kazi Afisi ya Mkurugenzi wa Mashtaka katika kitengo cha ${department}. Naomba kupatiwa likizo yangu ya ${leaveType} kwa mujibu wa sheria za utumishi. Nategemea likizo hiyo kutumia ndani na nje ya nchi.`
+export function generateEmployeeRequestLetterBody(department: string, leaveType: string, country?: string): string {
+  const body = `Mimi ni mfanya kazi Afisi ya Mkurugenzi wa Mashtaka katika kitengo cha ${department}. Naomba kupatiwa likizo yangu ya ${leaveType} kwa mujibu wa sheria za utumishi.`
+  const destination = country?.trim()
+  return destination ? `${body} Nitatumia likizo hiyo nje ya nchi, nchini ${destination}.` : body
 }
 export function statusLabel(s: Status): string {
   const map: Record<Status, string> = {

@@ -7,12 +7,10 @@ import {
   getEmployee,
   getLeaveTypeSafe,
   getZone,
-  type Approver,
-  type ApprovalStep,
   type LeaveRequest,
   type LetterData,
 } from '@/lib/leave'
-import type { ChainItem, SignatureSeal } from '@/lib/leave-api'
+import { leaveApi, type ChainItem, type NakalaRecipient, type SignatureSeal } from '@/lib/leave-api'
 
 const INK = '#14202B'
 const MUTED = '#4A5A66'
@@ -36,41 +34,6 @@ function cleanLetterBody(text: string): string {
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
-}
-
-function letterSteps(request: LeaveRequest, chain: ChainItem[]): ApprovalStep[] {
-  if (request.steps.length > 0) return request.steps
-  return chain.map((c, i) => ({
-    order: i + 1,
-    role: c.role as ApprovalStep['role'],
-    roleLabel: c.role_label,
-    assigneeId: c.assignee_id ?? '',
-    assigneeName: c.assignee_name ?? '—',
-    via: c.via,
-    slaDays: c.sla_days,
-    dueAt: c.due_at,
-    status: 'pending' as ApprovalStep['status'],
-    decision: null,
-  }))
-}
-
-function dedupeApprovers(rows: Approver[]): Approver[] {
-  const seen = new Set<string>()
-  return rows.filter((row) => {
-    const name = row.name?.trim()
-    if (!name) return false
-    const key = `${name}::${row.role}`
-    if (seen.has(key)) return false
-    seen.add(key)
-    return true
-  })
-}
-
-/** The final authority (DPP) signs the letter and is never listed in NAKLA. */
-function isFinalAuthority(approver: Approver): boolean {
-  if (approver.roleCode === 'FINAL_AUTHORITY') return true
-  const label = `${approver.role ?? ''}`
-  return /final\s*authority|mkurugenzi wa mashtaka|dpp/i.test(label)
 }
 
 const NAKLA_SUFFIX = 'Afisi ya Mkurugenzi wa Mashtaka, Zanzibar.'
@@ -98,37 +61,43 @@ function Paragraphs({ text }: { text: string }) {
 
 export interface LetterViewProps {
   request: LeaveRequest
-  /** Kept for existing call sites; the letter itself is signed by the DPP. */
+  /** Ceremony signature seals; fetched from the server when not supplied. */
   signatures?: SignatureSeal[]
   /** Resolved chain when the request payload does not carry assignments. */
   chain?: ChainItem[]
   /** The payload captured by the HR final-processing modal. */
   letter?: LetterData | null
-  /** Explicit approver list for the NAKLA section. */
-  approvers?: Approver[]
+}
+
+/**
+ * The signature to print on an approved letter: whoever signed the HR step. A
+ * chain without an HR step prints the last approval. Another approver's
+ * signature is never substituted for a missing HR one.
+ */
+function signingSeal(request: LeaveRequest, chain: ChainItem[], seals: SignatureSeal[]): SignatureSeal | undefined {
+  if (request.status !== 'approved') return undefined
+  const approvals = seals
+    .filter((seal) => seal.approval_action === 'approved')
+    .sort((a, b) => String(a.signed_at ?? '').localeCompare(String(b.signed_at ?? '')))
+  const isHr = (role: string) => /^(hr|hr_reviewer)$/i.test(role)
+  const hrSeal = approvals.filter((seal) => isHr(seal.step_role ?? '')).pop()
+  if (hrSeal) return hrSeal
+  const hrSteps = [
+    ...request.steps.filter((s) => isHr(String(s.role))).map((s) => s.assigneeId),
+    ...chain.filter((c) => isHr(c.role)).map((c) => c.assignee_id ?? ''),
+  ]
+  if (hrSteps.length === 0) return approvals.pop()
+  return approvals.filter((seal) => hrSteps.includes(seal.actor_id)).pop()
 }
 
 /**
  * Official DPP Zanzibar response letter. Designed as an A4 sheet (794 × 1123
  * px at 96 dpi) so browser print / PDF export keeps the government layout.
  */
-export function LetterView({ request, chain = [], letter = null, approvers }: LetterViewProps) {
+export function LetterView({ request, chain = [], letter = null, signatures = [] }: LetterViewProps) {
   const { employees, allZones, allDepts } = useLeave()
 
   const employee = employees.find((row) => row.id === request.employeeId) ?? getEmployee(request.employeeId)
-  const employeeById = React.useMemo(() => new Map(employees.map((row) => [row.id, row])), [employees])
-
-  // NAKLA prints each approver's position title, not their workflow role. The
-  // title comes from the supplied approver, else from the live employee record
-  // (matched by id first, then by exact name).
-  const positionFor = (approver: Approver): string => {
-    const explicit = approver.position?.trim()
-    if (explicit) return explicit
-    const byId = approver.id ? employeeById.get(approver.id) : undefined
-    if (byId?.title?.trim()) return byId.title.trim()
-    const byName = employees.find((row) => row.name === approver.name)
-    return byName?.title?.trim() ?? ''
-  }
   const leaveType = getLeaveTypeSafe(request.leaveTypeId)
   const leaveName = leaveType?.swahili || leaveType?.name || request.leaveTypeId
   // The subject already says "LIKIZO YA", so avoid "LIKIZO YA LIKIZO YA ...".
@@ -142,29 +111,40 @@ export function LetterView({ request, chain = [], letter = null, approvers }: Le
   const issuedAt = request.letterIssuedAt ?? request.decidedAt ?? request.submittedAt ?? request.createdAt
   const issueDate = formatSwDate(issuedAt)
 
-  // Approvers come from the explicit prop when the caller has it; otherwise
-  // from the resolved chain, and finally from the request's own step history.
-  const chainApprovers: Approver[] = approvers && approvers.length > 0
-    ? approvers
-    : letterSteps(request, chain).map((step) => ({
-        name: step.assigneeName ?? '—',
-        role: step.roleLabel ?? String(step.role ?? ''),
-        roleCode: step.role,
-        id: step.assigneeId,
-      }))
+  // NAKALA is resolved by the server from the approval chain and the org
+  // structure (the viewer's own staff list may be too narrow to do it here).
+  const [nakala, setNakala] = React.useState<NakalaRecipient[] | null>(null)
+  const [nakalaFailed, setNakalaFailed] = React.useState(false)
+  const [fetchedSeals, setFetchedSeals] = React.useState<SignatureSeal[]>([])
 
-  // The DPP (final authority) signs the letter, so they never appear in NAKLA.
-  const copyApprovers = dedupeApprovers(chainApprovers).filter((row) => !isFinalAuthority(row))
+  React.useEffect(() => {
+    let cancelled = false
+    setNakala(null)
+    setNakalaFailed(false)
+    setFetchedSeals([])
+    leaveApi.requests
+      .nakala(request.id)
+      .then((res) => { if (!cancelled) setNakala(res.data) })
+      .catch(() => { if (!cancelled) setNakalaFailed(true) })
+    if (request.status === 'approved') {
+      leaveApi.requests
+        .signaturesFor(request.id)
+        .then((res) => { if (!cancelled) setFetchedSeals(res.data) })
+        .catch(() => undefined)
+    }
+    return () => { cancelled = true }
+  }, [request.id, request.status])
 
-  // NAKLA list originates from the approval workflow chain (the people who
-  // actually approved the request), rather than a hand-written list. The
-  // accounting officer is appended only when the leave is paid.
-  const copies = dedupeApprovers([
-    ...copyApprovers,
-    ...(request.isPaid
-      ? [{ name: 'Mhasibu / Accounting Officer', role: '', roleCode: '' }]
-      : []),
-  ])
+  const seal = signingSeal(request, chain, signatures.length > 0 ? signatures : fetchedSeals)
+  const signerName = seal
+    ? seal.actor_name ?? employees.find((row) => row.id === seal.actor_id)?.name ?? ''
+    : ''
+
+  // The accounting officer is appended only when the leave is paid.
+  const copies: { key: string; name: string; position: string }[] = [
+    ...(nakala ?? []).map((r) => ({ key: r.id, name: r.name, position: r.position ?? '' })),
+    ...(nakala && request.isPaid ? [{ key: 'accounting', name: 'Mhasibu / Accounting Officer', position: '' }] : []),
+  ]
 
   return (
     <div
@@ -227,7 +207,7 @@ export function LetterView({ request, chain = [], letter = null, approvers }: Le
 
       {/* ── Addressee ─────────────────────────────────────────────────── */}
       <div style={{ marginTop: 18, fontSize: 13, lineHeight: 1.55 }}>
-        <div>NDG. {employee?.name ?? '—'}</div>
+        <div>NDG. {employee?.name ?? request.employeeOrg?.name ?? '—'}</div>
         <div>AFISI YA MKURUGENZI WA MASHTAKA,</div>
         <div>ZANZIBAR.</div>
       </div>
@@ -266,7 +246,16 @@ export function LetterView({ request, chain = [], letter = null, approvers }: Le
       {/* ── Sign-off ──────────────────────────────────────────────────── */}
       <div style={{ marginTop: 28, textAlign: 'center', fontSize: 13, lineHeight: 1.55 }}>
         <div style={{ marginTop: 20 }}>Ahsante,</div>
-        <div style={{ marginTop: 26, letterSpacing: '.06em' }}>..................................</div>
+        {seal?.image_data_url ? (
+          // Inline data URL, so print/PDF carries the signature.
+          <img src={seal.image_data_url} alt={`Saini ya ${signerName}`} style={{ display: 'block', height: 46, maxWidth: 180, objectFit: 'contain', margin: '8px auto -8px' }} />
+        ) : null}
+        <div style={{ marginTop: seal?.image_data_url ? 0 : 26, letterSpacing: '.06em' }}>..................................</div>
+        {seal ? (
+          <div style={{ fontSize: 9.5, color: MUTED, marginTop: 2 }}>
+            Saini ya dijiti: {signerName} · {formatSwDate(seal.signed_at)}
+          </div>
+        ) : null}
         <div style={{ fontWeight: 700, marginTop: 6 }}>MWANDAWA I. OTHMAN,</div>
         <div>/MKURUGENZI WA MASHTAKA,</div>
         <div>AFISI YA MKURUGENZI WA MASHTAKA,</div>
@@ -277,20 +266,18 @@ export function LetterView({ request, chain = [], letter = null, approvers }: Le
       <section style={{ marginTop: 26, fontSize: 11.5, lineHeight: 1.65 }}>
         <div style={{ fontWeight: 700, marginBottom: 4 }}>NAKLA:-</div>
         <ol style={{ margin: 0, paddingLeft: 18 }}>
-          {copies.map((copy, index) => {
-            const position = positionFor(copy)
-            return (
-              <li key={`${copy.name}-${index}`}>
-                {copy.name}
-                {position ? `, ${position}` : ''}, {NAKLA_SUFFIX}
-              </li>
-            )
-          })}
+          {copies.map((copy) => (
+            <li key={copy.key}>
+              {copy.name}
+              {copy.position ? `, ${copy.position}` : ''}, {NAKLA_SUFFIX}
+            </li>
+          ))}
         </ol>
+        {nakalaFailed && <div style={{ color: '#9B1C1C' }}>Orodha ya nakala haikupatikana — funga na ufungue barua tena.</div>}
       </section>
 
       <div style={{ marginTop: 14, fontSize: 9.5, color: MUTED, textAlign: 'center' }}>
-        {department} · {zone}
+        {department === '—' ? request.employeeOrg?.department ?? '—' : department} · {zone === '—' ? request.employeeOrg?.zone ?? '—' : zone}
       </div>
     </div>
   )

@@ -301,7 +301,8 @@ export function HrProcessingModal({ open, onClose, request, onDispatch, submitti
                   referenceNumber,
                   letterBody,
                   reason: '',
-                  status: 'approved',
+                  // A preview is unsigned: no signature before the decision.
+                  status: 'under_review',
                   createdAt: new Date().toISOString(),
                   documents: [],
                   steps: [],
@@ -312,7 +313,6 @@ export function HrProcessingModal({ open, onClose, request, onDispatch, submitti
                   approvedDays,
                   letterBody,
                 }}
-                approvers={request.approvers}
               />
               <div className="mt-3 flex justify-end">
                 <Btn variant="ghost" onClick={() => setPreviewOpen(false)}>Funga / Close</Btn>
