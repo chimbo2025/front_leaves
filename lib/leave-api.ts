@@ -604,6 +604,59 @@ export interface LeaveHistoryRow {
   paid_marked_at: string | null
 }
 
+/** One entry of the document history: a saved letter or a file. */
+export interface LibraryRow {
+  key: string
+  kind: 'request_letter' | 'response_letter' | 'supporting' | 'official_pdf'
+  id: number
+  name: string
+  type: string
+  status: string
+  request_id: number
+  request_ref: string
+  employee_id: string | null
+  employee_name: string | null
+  size: string | null
+  uploaded_by: string | null
+  restricted: boolean
+  saved_at: string | null
+}
+
+/** A letter exactly as it stood when it was saved. */
+export interface ArchivedLetter {
+  id: number
+  kind: 'request' | 'response'
+  version: number
+  saved_at: string | null
+  request: {
+    id: number
+    ref: string
+    reference_number: string | null
+    employee_id: string | null
+    leave_type_id: string
+    start_date: string | null
+    end_date: string | null
+    days: number | null
+    approved_days: number | null
+    request_body: string | null
+    letter_body: string | null
+    letter_issued_at: string | null
+    is_paid: boolean | null
+    reason: string | null
+    leave_reason_name: string | null
+    destination_country: string | null
+    status: string
+    created_at: string | null
+    submitted_at: string | null
+    decided_at: string | null
+  }
+  employee_org: { name: string | null; title: string | null; department: string | null; division: string | null; unit: string | null; zone: string | null }
+  leave_type: { name: string | null; swahili: string | null }
+  assignments: { role: string; role_label: string; assignee_id: string | null; assignee_name: string | null; status: string; decision: 'approved' | 'returned' | 'rejected' | null; decided_at: string | null }[]
+  nakala: NakalaRecipient[]
+  signatures: SignatureSeal[]
+}
+
 /** A row of the paid-leave register. */
 export interface PayoutRow {
   id: number
@@ -1322,6 +1375,8 @@ export const leaveApi = {
         return data as { data: DocumentDto }
       })
     },
+    deleteDocument: (id: number | string, docId: number | string) =>
+      request<{ data: { id: number; deleted: boolean } }>(`/requests/${id}/documents/${docId}`, { method: 'DELETE' }),
     /** Documents attached to a request that the caller is allowed to see. */
     documents: (id: number | string) =>
       request<{ data: DocumentDto[] }>(`/requests/${id}/documents`),
@@ -1546,6 +1601,10 @@ export const leaveApi = {
     ) => request<ReportPage<PaymentCaseRow | PaymentPairRow>>(`/reports/payment/${kind}${qs(params ?? {})}`),
     paymentHistory: (employeeId: string, params?: ReportFilters) =>
       request<ReportPage<PaymentCaseRow>>(`/reports/payment/employees/${employeeId}/history${qs(params ?? {})}`),
+  },
+  library: {
+    list: () => request<{ data: LibraryRow[] }>('/documents'),
+    letter: (id: number) => request<{ data: ArchivedLetter }>(`/documents/letters/${id}`),
   },
   payouts: {
     list: () => request<{ data: PayoutRow[]; can_mark: boolean }>('/leave-payouts'),

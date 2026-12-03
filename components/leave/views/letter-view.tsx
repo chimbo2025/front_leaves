@@ -67,6 +67,8 @@ export interface LetterViewProps {
   chain?: ChainItem[]
   /** The payload captured by the HR final-processing modal. */
   letter?: LetterData | null
+  /** A saved letter: print exactly what was stored instead of live data. */
+  archived?: { nakala: NakalaRecipient[]; leaveName: string }
 }
 
 /**
@@ -94,12 +96,12 @@ function signingSeal(request: LeaveRequest, chain: ChainItem[], seals: Signature
  * Official DPP Zanzibar response letter. Designed as an A4 sheet (794 × 1123
  * px at 96 dpi) so browser print / PDF export keeps the government layout.
  */
-export function LetterView({ request, chain = [], letter = null, signatures = [] }: LetterViewProps) {
+export function LetterView({ request, chain = [], letter = null, signatures = [], archived }: LetterViewProps) {
   const { employees, allZones, allDepts } = useLeave()
 
-  const employee = employees.find((row) => row.id === request.employeeId) ?? getEmployee(request.employeeId)
+  const employee = archived ? undefined : employees.find((row) => row.id === request.employeeId) ?? getEmployee(request.employeeId)
   const leaveType = getLeaveTypeSafe(request.leaveTypeId)
-  const leaveName = leaveType?.swahili || leaveType?.name || request.leaveTypeId
+  const leaveName = archived?.leaveName || leaveType?.swahili || leaveType?.name || request.leaveTypeId
   // The subject already says "LIKIZO YA", so avoid "LIKIZO YA LIKIZO YA ...".
   const leaveSubject = leaveName.replace(/^likizo\s+ya\s+/i, '')
   const department = allDepts.find((row) => row.id === employee?.departmentId)?.name ?? (employee ? getDept(employee.departmentId)?.name : undefined) ?? '—'
@@ -118,6 +120,7 @@ export function LetterView({ request, chain = [], letter = null, signatures = []
   const [fetchedSeals, setFetchedSeals] = React.useState<SignatureSeal[]>([])
 
   React.useEffect(() => {
+    if (archived) return
     let cancelled = false
     setNakala(null)
     setNakalaFailed(false)
@@ -133,7 +136,9 @@ export function LetterView({ request, chain = [], letter = null, signatures = []
         .catch(() => undefined)
     }
     return () => { cancelled = true }
-  }, [request.id, request.status])
+  }, [request.id, request.status, Boolean(archived)])
+
+  const recipients = archived ? archived.nakala : nakala
 
   const seal = signingSeal(request, chain, signatures.length > 0 ? signatures : fetchedSeals)
   const signerName = seal
@@ -142,8 +147,8 @@ export function LetterView({ request, chain = [], letter = null, signatures = []
 
   // The accounting officer is appended only when the leave is paid.
   const copies: { key: string; name: string; position: string }[] = [
-    ...(nakala ?? []).map((r) => ({ key: r.id, name: r.name, position: r.position ?? '' })),
-    ...(nakala && request.isPaid ? [{ key: 'accounting', name: 'Mhasibu / Accounting Officer', position: '' }] : []),
+    ...(recipients ?? []).map((r) => ({ key: r.id, name: r.name, position: r.position ?? '' })),
+    ...(recipients && request.isPaid ? [{ key: 'accounting', name: 'Mhasibu / Accounting Officer', position: '' }] : []),
   ]
 
   return (

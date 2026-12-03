@@ -61,11 +61,13 @@ export interface RequestLetterViewProps {
   signatures?: SignatureSeal[]
   /** Resolved chain when the request payload does not carry assignments. */
   chain?: ChainItem[]
+  /** A saved letter: print exactly what was stored instead of live data. */
+  archived?: { leaveName: string }
 }
 
-export function RequestLetterView({ request, signatures = [], chain = [] }: RequestLetterViewProps) {
+export function RequestLetterView({ request, signatures = [], chain = [], archived }: RequestLetterViewProps) {
   const { employees, allZones, allDepts } = useLeave()
-  const employee = employees.find((row) => row.id === request.employeeId) ?? getEmployee(request.employeeId)
+  const employee = archived ? undefined : employees.find((row) => row.id === request.employeeId) ?? getEmployee(request.employeeId)
   const org = request.employeeOrg
   const leaveType = getLeaveTypeSafe(request.leaveTypeId)
 
@@ -94,7 +96,7 @@ export function RequestLetterView({ request, signatures = [], chain = [] }: Requ
   const rejected = request.status === 'rejected'
   const outcome = approved ? 'IMEIDHINISHWA' : rejected ? 'IMEKATALIWA' : 'INASUBIRI'
   const outcomeColor = approved ? '#0B5E40' : rejected ? '#9B1C1C' : '#8A5A10'
-  const leaveName = leaveType?.swahili || leaveType?.name || request.leaveTypeId
+  const leaveName = archived?.leaveName || leaveType?.swahili || leaveType?.name || request.leaveTypeId
   const leaveSubject = leaveName.replace(/^likizo\s+ya\s+/i, '')
   const period = request.endDate ? `${formatSwDate(request.startDate)} hadi ${formatSwDate(request.endDate)}` : `${formatSwDate(request.startDate)} hadi tarehe ya mwisho itakayowekwa`
 
@@ -109,6 +111,7 @@ export function RequestLetterView({ request, signatures = [], chain = [] }: Requ
   const [resolvedSeals, setResolvedSeals] = useState<SignatureSeal[]>([])
 
   useEffect(() => {
+    if (archived) return
     let cancelled = false
 
     if (chain.length === 0 && request.steps.length === 0) {

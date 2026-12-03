@@ -306,8 +306,9 @@ interface LeaveContextValue {
   markAllRead: () => void
   markRead: (id: string) => void
   updatePolicy: (policyId: string, patch: Partial<LeavePolicy>) => void
-  addDocument: (requestId: string, name: string, type: string, restricted: boolean, size?: string) => void
-  deleteDocument: (requestId: string, docId: string) => void
+  /** Upload a file to a request. Resolves false when the server refused it. */
+  addDocument: (requestId: string, file: File, type: string) => Promise<boolean>
+  deleteDocument: (requestId: string, docId: string) => Promise<boolean>
   updateEmployee: (
     employeeId: string,
     patch: Partial<Pick<Employee, 'name' | 'title' | 'email' | 'gender' | 'hireDate'>> &
@@ -1985,29 +1986,26 @@ export function LeaveProvider({ children }: { children: React.ReactNode }) {
   )
 
   const addDocument = React.useCallback(
-    (requestId: string, name: string, type: string, restricted: boolean, size?: string) => {
-      const doc: Document = {
-        id: `doc_${Date.now()}`,
-        name,
-        type,
-        uploadedBy: employeeId,
-        uploadedByLabel: employee.name,
-        restricted,
-        size: size || '180 KB',
-        uploadedAt: TODAY,
-      }
-      setRequests((prev) => prev.map((r) => (r.id === requestId ? { ...r, documents: [...r.documents, doc] } : r)))
+    async (requestId: string, file: File, type: string): Promise<boolean> => {
+      const res = await safe(leaveApi.requests.attachDocument(requestId, file, type))
+      if (!res) return false
+      await loadRequests()
       toast.success('Nyaraka imehifadhiwa na kurekodiwa.')
+      return true
     },
-    [employeeId, employee.name],
+    [loadRequests],
   )
 
-  const deleteDocument = React.useCallback((requestId: string, docId: string) => {
-    setRequests((prev) =>
-      prev.map((r) => (r.id === requestId ? { ...r, documents: r.documents.filter((d) => d.id !== docId) } : r)),
-    )
-    toast.info('Nyaraka imeondolewa. Hatua imerekodiwa kwenye ukaguzi.')
-  }, [])
+  const deleteDocument = React.useCallback(
+    async (requestId: string, docId: string): Promise<boolean> => {
+      const res = await safe(leaveApi.requests.deleteDocument(requestId, docId))
+      if (!res) return false
+      await loadRequests()
+      toast.info('Nyaraka imeondolewa. Hatua imerekodiwa kwenye ukaguzi.')
+      return true
+    },
+    [loadRequests],
+  )
 
   const updateEmployee = React.useCallback(
     (id: string, patch: Partial<Pick<Employee, 'name' | 'title' | 'email' | 'gender' | 'hireDate'>> & { payrollNo?: string; positionId?: string; departmentId?: string | null; divisionId?: string | null; unitId?: string | null; zoneId?: string | null; roleIds?: string[]; password?: string }): Promise<boolean> => {
