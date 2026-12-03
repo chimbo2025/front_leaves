@@ -1,8 +1,9 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { Download, Eye, FileCheck2, FileStack, FileText, Lock, Plus, Printer, Send, ShieldCheck, Trash2, Upload } from 'lucide-react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
+import { ChevronDown, ChevronRight, Download, Eye, FileCheck2, FileStack, FileText, Lock, Plus, Printer, Send, ShieldCheck, Trash2, Upload } from 'lucide-react'
 import { toast } from 'sonner'
+import { cn } from '@/lib/utils'
 import { formatDateTime, statusLabel, type Status } from '@/lib/leave'
 import { useLeave } from '@/components/leave/leave-context'
 import { leaveApi, ApiError, type ArchivedLetter, type LibraryRow } from '@/lib/leave-api'
@@ -15,14 +16,12 @@ import {
   Avatar,
   Modal,
   TableToolbar,
-  RowMenu,
   ConfirmModal,
   SelectInput,
   StatCard,
   Btn,
   Pagination,
   usePaged,
-  type RowMenuItem,
 } from '@/components/leave/shared'
 
 const UPLOAD_TYPES = ['Medical certificate', 'Antenatal record', 'Birth certificate', 'Study admission letter', 'Study plan', 'Supporting document']
@@ -52,6 +51,26 @@ function fileSize(value: string | null): string {
   return bytes > 1024 ? `${Math.round(bytes / 1024)} KB` : `${bytes} B`
 }
 
+interface EmployeeDocuments {
+  id: string
+  name: string
+  title: string
+  department: string
+  payrollNo: string
+  documents: LibraryRow[]
+}
+
+/** Documents of one employee, split by the leave request they belong to. */
+function byRequest(documents: LibraryRow[]): [string, LibraryRow[]][] {
+  const groups = new Map<string, LibraryRow[]>()
+  for (const doc of documents) {
+    const group = groups.get(doc.request_ref)
+    if (group) group.push(doc)
+    else groups.set(doc.request_ref, [doc])
+  }
+  return [...groups.entries()]
+}
+
 function message(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.status === 404) return 'Hati haipatikani kwenye hifadhi. / Document not found in storage.'
@@ -62,7 +81,7 @@ function message(err: unknown): string {
 }
 
 export function DocumentsView() {
-  const { requests, addDocument, deleteDocument, typeOf, can, employees } = useLeave()
+  const { requests, addDocument, deleteDocument, typeOf, can, employees, allDepts } = useLeave()
   const [rows, setRows] = useState<LibraryRow[]>([])
   const [loading, setLoading] = useState(true)
   const [uploadOpen, setUploadOpen] = useState(false)
@@ -75,6 +94,7 @@ export function DocumentsView() {
   const [letter, setLetter] = useState<ArchivedLetter | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<LibraryRow | null>(null)
   const letterRef = useRef<HTMLDivElement>(null)
+  const [expanded, setExpanded] = useState<string | null>(null)
 
   const restrictedVisible = can('documents', 'view_medical_documents')
   const canUpload = can('documents', 'create')
@@ -97,12 +117,31 @@ export function DocumentsView() {
 
   const nameOf = (row: LibraryRow) => row.employee_name ?? employees.find((e) => e.id === row.employee_id)?.name ?? '—'
 
-  const filtered = rows.filter((row) => {
-    if (kind !== 'all' && row.kind !== kind) return false
+  // One entry per employee. A search on the person keeps all their documents;
+  // otherwise only the documents that match are listed under them.
+  const grouped: EmployeeDocuments[] = (() => {
     const q = search.trim().toLowerCase()
-    return !q || [row.name, row.type, row.request_ref, nameOf(row)].some((v) => v.toLowerCase().includes(q))
-  })
-  const paged = usePaged(filtered, 8)
+    const people = new Map<string, EmployeeDocuments>()
+    for (const row of rows) {
+      if (kind !== 'all' && row.kind !== kind) continue
+      const id = row.employee_id ?? ''
+      const record = employees.find((e) => e.id === id)
+      const person = people.get(id) ?? {
+        id,
+        name: nameOf(row),
+        title: record?.title ?? '',
+        department: allDepts.find((d) => d.id === record?.departmentId)?.name ?? '',
+        payrollNo: record?.payrollNo ?? '',
+        documents: [],
+      }
+      const personMatches = [person.name, person.title, person.department, person.payrollNo].some((v) => v.toLowerCase().includes(q))
+      if (q && !personMatches && ![row.name, row.type, row.request_ref].some((v) => v.toLowerCase().includes(q))) continue
+      person.documents.push(row)
+      people.set(id, person)
+    }
+    return [...people.values()].sort((a, b) => a.name.localeCompare(b.name))
+  })()
+  const paged = usePaged(grouped, 8)
   const count = (value: LibraryRow['kind']) => rows.filter((r) => r.kind === value).length
 
   const open = async (row: LibraryRow) => {
@@ -124,17 +163,6 @@ export function DocumentsView() {
     setFile(null)
     setUploadOpen(false)
     await load()
-  }
-
-  const buildMenu = (row: LibraryRow): RowMenuItem[] => {
-    const isLetter = row.kind === 'request_letter' || row.kind === 'response_letter'
-    const items: RowMenuItem[] = [
-      { icon: isLetter ? Eye : Download, label: isLetter ? 'View / print letter' : 'View / download', onClick: () => void open(row) },
-    ]
-    if (canDelete && row.kind === 'supporting') {
-      items.push({ icon: Trash2, label: 'Delete document', tone: 'danger', onClick: () => setDeleteTarget(row) })
-    }
-    return items
   }
 
   return (
@@ -159,70 +187,104 @@ export function DocumentsView() {
       </div>
 
       <Panel
-        title={`Documents (${filtered.length})`}
+        title={`Employees (${grouped.length})`}
         subtitle={restrictedVisible ? 'HR privacy view — restricted medical & birth records visible' : 'Restricted records of other staff are hidden'}
       >
         <TableToolbar
           search={search}
           onSearch={setSearch}
-          placeholder="Search name, reference, employee…"
-          count={filtered.length}
+          placeholder="Search employee, reference, document…"
+          count={grouped.length}
           filters={[{ label: 'Kind', value: kind, onChange: setKind, options: KIND_FILTERS }]}
         />
         {paged.items.length === 0 ? (
           <EmptyState title={loading ? 'Loading…' : 'No documents match'} hint="Letters appear here once a request is submitted." />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left min-w-[900px]">
+            <table className="w-full text-left min-w-[860px]">
               <thead>
                 <tr className="text-[11px] uppercase tracking-wider text-muted-foreground">
-                  <th className="py-3 px-5 font-semibold">Document</th>
-                  <th className="py-3 px-3 font-semibold">Request</th>
-                  <th className="py-3 px-3 font-semibold">Employee</th>
-                  <th className="py-3 px-3 font-semibold">Saved</th>
-                  <th className="py-3 px-3 font-semibold">Details</th>
-                  <th className="py-3 px-3 font-semibold text-right">Manage</th>
+                  <th className="py-3 px-5 font-semibold">Employee</th>
+                  <th className="py-3 px-3 font-semibold">Department</th>
+                  <th className="py-3 px-3 font-semibold">Request letters</th>
+                  <th className="py-3 px-3 font-semibold">Response letters</th>
+                  <th className="py-3 px-3 font-semibold">Supporting</th>
+                  <th className="py-3 px-3 font-semibold">Last saved</th>
+                  <th className="py-3 px-3 font-semibold text-right">Documents</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {paged.items.map((row) => (
-                  <tr key={row.key} className="text-[13px] align-middle">
-                    <td className="py-3 px-5">
-                      <button type="button" onClick={() => void open(row)} className="flex items-center gap-2.5 min-w-0 text-left">
-                        <span className="h-8 w-8 rounded-lg bg-teal-700/10 grid place-items-center flex-shrink-0">
-                          <FileText className="w-4 h-4 text-teal-700" />
-                        </span>
-                        <span className="min-w-0">
-                          <span className="block font-semibold text-foreground truncate max-w-[260px] hover:underline">{row.name}</span>
-                          <span className="block text-[11px] text-muted-foreground truncate">{row.type}</span>
-                        </span>
-                      </button>
-                    </td>
-                    <td className="py-3 px-3 font-mono text-muted-foreground whitespace-nowrap">{row.request_ref}</td>
-                    <td className="py-3 px-3">
-                      <div className="flex items-center gap-2">
-                        <Avatar id={row.employee_id ?? ''} size="sm" />
-                        <span className="font-medium text-foreground whitespace-nowrap">{nameOf(row)}</span>
-                      </div>
-                    </td>
-                    <td className="py-3 px-3 text-muted-foreground whitespace-nowrap">{row.saved_at ? formatDateTime(row.saved_at) : '—'}</td>
-                    <td className="py-3 px-3 text-[11px] text-muted-foreground">
-                      {row.kind === 'supporting' ? (
-                        <>
-                          <span className="block">{fileSize(row.size)}{row.uploaded_by ? ` · ${row.uploaded_by}` : ''}</span>
-                          {row.restricted && (
-                            <span className="inline-flex items-center gap-1 font-semibold text-rose-700 dark:text-rose-300"><Lock className="w-2.5 h-2.5" /> HR only</span>
-                          )}
-                        </>
-                      ) : (
-                        statusLabel(row.status as Status)
+                {paged.items.map((person) => {
+                  const isOpen = expanded === person.id
+                  const total = (value: LibraryRow['kind']) => person.documents.filter((d) => d.kind === value).length
+                  const last = person.documents.reduce((max, d) => (d.saved_at && d.saved_at > max ? d.saved_at : max), '')
+                  return (
+                    <Fragment key={person.id}>
+                      <tr className={cn('text-[13px] align-middle cursor-pointer', isOpen && 'bg-accent/40')} onClick={() => setExpanded(isOpen ? null : person.id)}>
+                        <td className="py-3 px-5">
+                          <button type="button" aria-expanded={isOpen} className="flex items-center gap-2.5 text-left">
+                            {isOpen ? <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" /> : <ChevronRight className="w-3.5 h-3.5 text-muted-foreground" />}
+                            <Avatar id={person.id} size="sm" />
+                            <span>
+                              <span className="block font-semibold text-foreground">{person.name}</span>
+                              <span className="block text-[11px] text-muted-foreground">{[person.title, person.payrollNo].filter(Boolean).join(' · ')}</span>
+                            </span>
+                          </button>
+                        </td>
+                        <td className="py-3 px-3 text-muted-foreground">{person.department || '—'}</td>
+                        <td className="py-3 px-3 tabular-nums">{total('request_letter')}</td>
+                        <td className="py-3 px-3 tabular-nums">{total('response_letter')}</td>
+                        <td className="py-3 px-3 tabular-nums">{total('supporting')}</td>
+                        <td className="py-3 px-3 text-muted-foreground whitespace-nowrap">{last ? formatDateTime(last) : '—'}</td>
+                        <td className="py-3 px-3 text-right text-[12px] font-semibold tabular-nums">{person.documents.length}</td>
+                      </tr>
+                      {isOpen && (
+                        <tr>
+                          <td colSpan={7} className="px-5 pb-4">
+                            <div className="space-y-3 pt-3">
+                              {byRequest(person.documents).map(([ref, documents]) => (
+                                <div key={ref} className="rounded-xl border border-border">
+                                  <p className="border-b border-border bg-warm dark:bg-muted/30 px-3 py-1.5 text-[11px] font-mono font-semibold text-muted-foreground">{ref}</p>
+                                  <ul className="divide-y divide-border">
+                                    {documents.map((doc) => (
+                                      <li key={doc.key} className="flex flex-wrap items-center gap-3 px-3 py-2">
+                                        <FileText className="w-4 h-4 text-teal-700 flex-shrink-0" />
+                                        <div className="min-w-0 flex-1">
+                                          <p className="text-[13px] font-semibold text-foreground truncate">{doc.name}</p>
+                                          <p className="text-[11px] text-muted-foreground">
+                                            {[
+                                              doc.type,
+                                              doc.saved_at ? formatDateTime(doc.saved_at) : '',
+                                              doc.kind === 'supporting' ? fileSize(doc.size) : doc.kind === 'official_pdf' ? '' : statusLabel(doc.status as Status),
+                                              doc.uploaded_by ?? '',
+                                            ].filter(Boolean).join(' · ')}
+                                          </p>
+                                        </div>
+                                        {doc.restricted && (
+                                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-rose-700 dark:text-rose-300"><Lock className="w-2.5 h-2.5" /> HR only</span>
+                                        )}
+                                        <Btn variant="outline" onClick={() => void open(doc)}>
+                                          {doc.kind === 'request_letter' || doc.kind === 'response_letter'
+                                            ? <><Eye className="w-3.5 h-3.5" /> View</>
+                                            : <><Download className="w-3.5 h-3.5" /> Open</>}
+                                        </Btn>
+                                        {canDelete && doc.kind === 'supporting' && (
+                                          <Btn variant="ghost" aria-label={`Delete ${doc.name}`} onClick={() => setDeleteTarget(doc)}>
+                                            <Trash2 className="w-3.5 h-3.5 text-rose-600" />
+                                          </Btn>
+                                        )}
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              ))}
+                            </div>
+                          </td>
+                        </tr>
                       )}
-                    </td>
-                    <td className="py-3 px-3 text-right">
-                      <RowMenu items={buildMenu(row)} label="Manage" />
-                    </td>
-                  </tr>
-                ))}
+                    </Fragment>
+                  )
+                })}
               </tbody>
             </table>
           </div>
