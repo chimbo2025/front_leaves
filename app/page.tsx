@@ -5,8 +5,8 @@ import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { AuthProvider, useAuth } from "@/lib/auth";
-import { LeaveProvider } from "@/components/leave/leave-context";
-import { LeaveSidebar } from "@/components/leave/leave-sidebar";
+import { LeaveProvider, useLeave } from "@/components/leave/leave-context";
+import { LeaveSidebar, canOpenView } from "@/components/leave/leave-sidebar";
 import { LeaveHeader } from "@/components/leave/leave-header";
 
 function ViewSkeleton() {
@@ -160,6 +160,39 @@ function ViewRenderer({
   }
 }
 
+/** Opens a page only when the signed-in user's permissions allow it. */
+function GuardedView({
+  view,
+  onNavigate,
+}: {
+  view: View;
+  onNavigate: (v: string) => void;
+}) {
+  const { hasPerm, canViewEmployee } = useLeave();
+
+  if (!canOpenView(view, { hasPerm, canViewEmployee })) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-2 p-8 text-center">
+        <p className="text-sm font-semibold text-foreground">
+          Hauna ruhusa ya kufungua ukurasa huu / You do not have access to this page
+        </p>
+        <p className="text-xs text-muted-foreground">
+          Ask an administrator to grant it in the permission matrix.
+        </p>
+        <button
+          type="button"
+          onClick={() => onNavigate("dashboard")}
+          className="mt-2 text-xs font-semibold text-teal-700 underline underline-offset-2"
+        >
+          Back to dashboard
+        </button>
+      </div>
+    );
+  }
+
+  return <ViewRenderer view={view} onNavigate={onNavigate} />;
+}
+
 function LeaveApp() {
   const [activeView, setActiveView] = useState<View>("dashboard");
   const navigate = (v: string) => setActiveView(v as View);
@@ -170,7 +203,7 @@ function LeaveApp() {
       <div className="flex-1 flex flex-col overflow-hidden min-w-0">
         <LeaveHeader onNavigate={navigate} />
         <main className="flex-1 overflow-y-auto">
-          <ViewRenderer view={activeView} onNavigate={navigate} />
+          <GuardedView view={activeView} onNavigate={navigate} />
         </main>
       </div>
     </div>

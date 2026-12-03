@@ -119,6 +119,9 @@ export function SettingsView() {
     createRole,
     updateRole,
     deleteRole,
+    systemRoleIds,
+    archivedRoles,
+    restoreRole,
     assignCustomRole,
     positions,
     positionTitle,
@@ -277,7 +280,7 @@ export function SettingsView() {
   const [unitSearch, setUnitSearch] = useState('')
 
   const scopeZone = supervisorMode ? 'all' : employee.zoneId
-  const canManage = supervisorMode || can('admin', 'create')
+  const canManage = can('admin', 'create')
 
   const zoneName = (id: string) => allZones.find((z) => z.id === id)?.name ?? id
 
@@ -1256,7 +1259,7 @@ export function SettingsView() {
                     <SelectInput
                       label="Role"
                       value={matrixRole}
-                      onChange={(e) => { setMatrixRole(e.target.value); setMatrixDraft(null) }}
+                      onChange={(e) => setMatrixRole(e.target.value)}
                     >
                       {Object.keys(rolePermissions).map((role) => (
                         <option key={role} value={role}>
@@ -1266,7 +1269,7 @@ export function SettingsView() {
                     </SelectInput>
                   </div>
                   <p className="pb-2.5 text-[11px] text-muted-foreground">
-                    {matrixDraft ? 'Unsaved changes — press Save to apply.' : 'Changes apply to this role only.'}
+                    {matrixDraft ? 'Unsaved changes — press Save to apply every role you edited.' : 'Pick a role, then toggle what it can do.'}
                   </p>
                 </div>
 
@@ -1397,9 +1400,9 @@ export function SettingsView() {
             >
               <div className="space-y-2">
                 {allRoleIds.map((key) => {
-                  const custom = customRoles.some((c) => c.id === key)
+                  const custom = !systemRoleIds.includes(key)
                   const desc = roleDescriptions[key] || roleScopeText(key)
-                  const holders = employees.filter((e) => ((rolesOf(e.id) ?? []) as string[]).includes(key)).length
+                  const holders = employees.filter((e) => e.roleIds.includes(key)).length
                   return (
                     <div key={key} className={cn('rounded-xl border px-3 py-2.5', custom ? 'border-teal-300 bg-teal-50/60 dark:bg-teal-950/40 dark:border-teal-900' : 'border-border bg-warm dark:bg-muted/30')}>
                       <div className="flex items-center gap-2 mb-1">
@@ -1448,16 +1451,42 @@ export function SettingsView() {
                   )
                 })}
               </div>
+              {archivedRoles.length > 0 && (
+                <div className="mt-5">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground mb-2">Archived roles — grant nothing until restored</p>
+                  <div className="space-y-2">
+                    {archivedRoles.map((role) => (
+                      <div key={role.id} className="flex items-center gap-3 rounded-xl border border-dashed border-border px-3 py-2.5">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[13px] font-semibold text-muted-foreground">{role.label}</p>
+                          <p className="text-[10px] text-muted-foreground/70 font-mono">{role.id}</p>
+                        </div>
+                        {can('admin', 'update') && (
+                          <Btn variant="outline" onClick={() => void restoreRole(role.id)}>Restore</Btn>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </Panel>
           )}
 
           {permTab === 'codes' && (
             <Panel
               title="Granular access codes"
+              actions={
+                matrixDraft ? (
+                  <div className="flex items-center gap-2">
+                    <Btn variant="ghost" onClick={() => setMatrixDraft(null)}>Discard</Btn>
+                    <Btn onClick={saveMatrix}><Save className="w-3.5 h-3.5" /> Save changes</Btn>
+                  </div>
+                ) : undefined
+              }
               subtitle={`Fine-grained gates beyond the coarse module×action matrix — toggled for ${roleName(matrixRole)}`}
             >
               <div className="mb-4 max-w-xs">
-                <SelectInput label="Role" value={matrixRole} onChange={(e) => { setMatrixRole(e.target.value); setMatrixDraft(null) }}>
+                <SelectInput label="Role" value={matrixRole} onChange={(e) => setMatrixRole(e.target.value)}>
                   {Object.keys(rolePermissions).map((role) => (
                     <option key={role} value={role}>{roleName(role)}</option>
                   ))}

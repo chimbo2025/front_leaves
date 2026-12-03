@@ -1532,6 +1532,7 @@ export const leaveApi = {
       request<{ data: RoleDto }>(`/roles/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
     /** Workflow-referenced roles are refused with a 422 + `blockers` list unless
      *  `reassignTo` hands those steps to another live role in the same call. */
+    restore: (id: string) => request<{ data: unknown }>(`/roles/${id}/restore`, { method: 'POST' }),
     destroy: (id: string, reassignTo?: string) =>
       request<{ data: { id: string; archived: boolean; reassign_to?: string } }>(`/roles/${id}`, {
         method: 'DELETE',

@@ -332,6 +332,11 @@ interface LeaveContextValue {
   allZones: CustomZoneConfig[]
   allDepts: CustomDeptConfig[]
   customRoles: CustomRoleConfig[]
+  /** Built-in roles; every other live role was created by an administrator. */
+  systemRoleIds: string[]
+  /** Archived roles grant nothing until restored. */
+  archivedRoles: CustomRoleConfig[]
+  restoreRole: (roleId: string) => Promise<boolean>
   customRoleAssignments: Record<string, string[]>
   addZone: (input: Omit<CustomZoneConfig, 'id'>) => Promise<boolean>
   updateZone: (id: string, patch: Partial<Omit<CustomZoneConfig, 'id'>>) => Promise<boolean>
@@ -998,6 +1003,8 @@ export function LeaveProvider({ children }: { children: React.ReactNode }) {
   const customZones = React.useMemo(() => allZones as CustomZoneConfig[], [allZones])
   const customDepartments = React.useMemo(() => allDepts as CustomDeptConfig[], [allDepts])
   const [customRoles, setCustomRoles] = React.useState<CustomRoleConfig[]>([])
+  const [systemRoleIds, setSystemRoleIds] = React.useState<string[]>([])
+  const [archivedRoles, setArchivedRoles] = React.useState<CustomRoleConfig[]>([])
   const [customRoleAssignments, setCustomRoleAssignments] = React.useState<Record<string, string[]>>({})
   const [eligibility, setEligibility] = React.useState<EligibilityDto[]>([])
   const [orgEligibility, setOrgEligibility] = React.useState<OrgEligibility | null>(null)
@@ -1273,6 +1280,8 @@ export function LeaveProvider({ children }: { children: React.ReactNode }) {
       // The backend is the source of truth for which roles exist and which are
       // built-ins; custom roles are exactly the non-system rows.
       systemRoleIdsRef.current = new Set(liveRoles.filter((r) => r.is_system).map((r) => r.id))
+      setSystemRoleIds([...systemRoleIdsRef.current])
+      setArchivedRoles(rolesRes.data.filter((r) => r.active === false).map((r) => ({ id: r.id, label: r.name, description: r.description ?? '' })))
       setCustomRoles(liveRoles.map((r) => ({ id: r.id, label: r.name, description: r.description ?? '' })))
       syncCustomRoleAssignments(employeesRef.current)
     }
@@ -1427,9 +1436,11 @@ export function LeaveProvider({ children }: { children: React.ReactNode }) {
 
   const can = React.useCallback(
     (module: string, code: string): boolean => {
-      // Signed in: the backend-resolved permission list is authoritative.
-      if (token && user?.permissions?.length) {
-        return user.permissions.includes('*') || user.permissions.includes(`${module}.${code}`)
+      // Signed in: the backend-resolved permission list is authoritative, and an
+      // empty (or not yet loaded) list grants nothing.
+      if (token) {
+        const granted = user?.permissions ?? []
+        return granted.includes('*') || granted.includes(`${module}.${code}`)
       }
       // Offline / mock fallback only.
       const roles: ApproverRole[] = rolesOf(employeeId)
@@ -2681,11 +2692,22 @@ export function LeaveProvider({ children }: { children: React.ReactNode }) {
       toast.info(
         reassignTo
           ? `Nafasi ${roleId} imehifadhiwa — hatua zake za uidhinishaji sasa zinaelekezwa kwa ${reassignTo}.`
-          : `Nafasi ${roleId} imefutwa — wamiliki na uwakilishi wake umeondolewa pamoja nayo.`,
+          : `Nafasi ${roleId} imehifadhiwa kwenye kumbukumbu — haitoi ruhusa tena hadi irejeshwe.`,
       )
       return 'deleted'
     },
     [hasPerm, loadRolesAndPermissions, loadEmployees, syncCustomRoleAssignments],
+  )
+
+  const restoreRole = React.useCallback(
+    async (roleId: string): Promise<boolean> => {
+      const res = await safe(leaveApi.roles.restore(roleId))
+      if (!res) return false
+      await safe(loadRolesAndPermissions())
+      toast.success('Nafasi imerejeshwa pamoja na ruhusa zake.')
+      return true
+    },
+    [loadRolesAndPermissions],
   )
 
   const assignCustomRole = React.useCallback(
@@ -2857,6 +2879,9 @@ export function LeaveProvider({ children }: { children: React.ReactNode }) {
         allZones,
         allDepts,
         customRoles,
+        systemRoleIds,
+        archivedRoles,
+        restoreRole,
         customRoleAssignments,
         addZone,
         updateZone,

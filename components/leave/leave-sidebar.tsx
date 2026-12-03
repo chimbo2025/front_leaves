@@ -55,8 +55,8 @@ const NAV: { section: string; items: NavItem[] }[] = [
         visible: ({ hasPerm }) => hasPerm('requests.approve') || hasPerm('requests.approve_zone'),
       },
       { id: 'calendar', label: 'Leave Calendar', sw: 'Kalenda', icon: CalendarDays, requires: 'requests.view' },
-      // Everyone: the server returns only the payments the viewer has a part in.
-      { id: 'payouts', label: 'Leave Payments', sw: 'Malipo ya likizo', icon: Wallet, requires: null },
+      // The server decides which payments the viewer may see on the page.
+      { id: 'payouts', label: 'Leave Payments', sw: 'Malipo ya likizo', icon: Wallet, requires: 'leave_payouts.view' },
     ],
   },
   {
@@ -82,6 +82,21 @@ const NAV: { section: string; items: NavItem[] }[] = [
     ],
   },
 ]
+
+type AccessContext = { hasPerm: (code: string) => boolean; canViewEmployee: (id: string) => boolean }
+
+function allows(item: NavItem, ctx: AccessContext): boolean {
+  return (
+    (item.requires === undefined || item.requires === null || ctx.hasPerm(item.requires)) &&
+    (item.visible ? item.visible(ctx) : true)
+  )
+}
+
+/** The single page-access rule, shared by the menu and the page switch. */
+export function canOpenView(view: string, ctx: AccessContext): boolean {
+  const item = NAV.flatMap((section) => section.items).find((entry) => entry.id === view)
+  return item ? allows(item, ctx) : false
+}
 
 interface SidebarProps {
   activeView: string
@@ -112,11 +127,7 @@ export function LeaveSidebar({ activeView, onNavigate }: SidebarProps) {
   // instead of offering a 403 on click.
   const sections = NAV.map((section) => ({
     ...section,
-    items: section.items.filter(
-      (item) =>
-        (item.requires === undefined || item.requires === null || hasPerm(item.requires)) &&
-        (item.visible ? item.visible({ hasPerm, canViewEmployee }) : true),
-    ),
+    items: section.items.filter((item) => allows(item, { hasPerm, canViewEmployee })),
   })).filter((section) => section.items.length > 0)
 
   return (

@@ -233,9 +233,11 @@ export function ApprovalsView({ onNavigate }: { onNavigate?: (v: string) => void
         title="Approvals"
         subtitle="Dynamic chains resolved from zone, department, role, leave type and duration. Every action is recorded with rule, role and timestamp."
         actions={
-          <Btn variant="outline" onClick={() => onNavigate?.('workflows')}>
-            <Workflow className="w-4 h-4" /> Configure workflows
-          </Btn>
+          can('approval_workflows', 'view') ? (
+            <Btn variant="outline" onClick={() => onNavigate?.('workflows')}>
+              <Workflow className="w-4 h-4" /> Configure workflows
+            </Btn>
+          ) : undefined
         }
       />
 
