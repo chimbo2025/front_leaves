@@ -919,7 +919,7 @@ export function ReportsView() {
       <Modal
         open={detailRequest !== null}
         onClose={() => setDetailRequest(null)}
-        title={detailRequest ? `${detailRequest.ref} — application details` : 'Request details'}
+        title="Application details"
         subtitle="Full application, documents and approval chain."
         size="lg"
       >

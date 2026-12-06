@@ -47,6 +47,7 @@ import {
   Btn,
   SelectInput,
   MultiSelect,
+  SearchSelect,
   TextInput,
   Modal,
   ConfirmModal,
@@ -255,7 +256,6 @@ export function WorkflowsView({ onNavigate }: { onNavigate?: (v: string) => void
   // ---- Role catalog ------------------------------------------------------
   const [approvalRoles, setApprovalRoles] = useState<ApprovalRoleDto[]>([])
   const [loadingRoles, setLoadingRoles] = useState(false)
-  const [roleSearch, setRoleSearch] = useState('')
 
   useEffect(() => {
     void (async () => {
@@ -284,7 +284,6 @@ export function WorkflowsView({ onNavigate }: { onNavigate?: (v: string) => void
 
   // ---- Role holders (approver dropdown) ---------------------------------
   const [holdersByRole, setHoldersByRole] = useState<Record<string, EmployeeDto[]>>({})
-  const [approverSearch, setApproverSearch] = useState<Record<number, string>>({})
   const [loadingHolders, setLoadingHolders] = useState<Record<string, boolean>>({})
 
   // ---- List state (URL-persisted) ---------------------------------------
@@ -789,67 +788,45 @@ export function WorkflowsView({ onNavigate }: { onNavigate?: (v: string) => void
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="relative">
-                <label className="block text-[12px] font-semibold text-foreground mb-1">Approval role</label>
-                <input
-                  type="text"
-                  placeholder="Search roles..."
-                  value={roleSearch}
-                  onChange={(e) => setRoleSearch(e.target.value)}
-                  className="mb-1 w-full rounded-lg border border-border bg-background px-3 py-1.5 text-[12px] text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-teal-500/40"
-                />
-                <select
+              <div>
+                <SearchSelect
+                  label="Approval role"
                   value={s.approval_role_id}
-                  onChange={(e) => { changeStepRole(i, e.target.value); setRoleSearch('') }}
-                  className="w-full rounded-lg border border-border bg-background px-3 py-1.5 text-[12px] text-foreground focus:outline-none focus:ring-2 focus:ring-teal-500/40"
-                >
-                  {loadingRoles && approvalRoles.length === 0 && <option value={s.approval_role_id}>Loading roles...</option>}
-                  {approvalRoles
-                    .filter((r) => !roleSearch || r.name.toLowerCase().includes(roleSearch.toLowerCase()) || r.code.toLowerCase().includes(roleSearch.toLowerCase()))
-                    .map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name}
-                      </option>
-                    ))}
-                </select>
+                  onChange={(next) => changeStepRole(i, next)}
+                  options={approvalRoles.map((r) => ({
+                    value: r.id,
+                    label: r.name,
+                    hint: r.source === 'admin_role' ? 'Admin role' : r.is_system_protected ? 'System' : 'Catalog',
+                  }))}
+                  loading={loadingRoles}
+                  placeholder="Choose a role"
+                  searchPlaceholder="Search roles…"
+                  emptyText="No role matches"
+                />
+                <p className="mt-1 text-[10px] text-muted-foreground">
+                  Read live from the approval-role catalog (Admin &amp; Org → Approval roles) and the roles created in Admin.
+                </p>
                 <FieldError message={err(`steps.${i}.approval_role_id`)} />
               </div>
 
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-semibold text-foreground">Approver</label>
-                <TextInput
-                  placeholder="Search employee…"
-                  value={approverSearch[i] ?? ''}
-                  onChange={(e) => setApproverSearch((prev) => ({ ...prev, [i]: e.target.value }))}
+              <div>
+                <SearchSelect
+                  label="Approver"
+                  value={selected}
+                  onChange={(next) => {
+                    const holder = holders.find((h) => h.id === next)
+                    updateStep(i, { approver_employee_id: next, approver_name: holder?.full_name ?? '' })
+                  }}
+                  options={holders.map((h) => ({ value: h.id, label: h.full_name }))}
+                  loading={loading}
+                  placeholder={holders.length === 0 && !loading ? 'No employees hold this role' : 'Choose an employee'}
+                  searchPlaceholder="Search employees…"
+                  emptyText="No employee matches"
+                  disabled={!s.approval_role_id}
                 />
-                <div className="max-h-40 overflow-y-auto rounded-lg border border-border bg-background">
-                  {loading && <p className="px-3 py-2 text-[11px] text-muted-foreground">Loading employees…</p>}
-                  {!loading && holders.length === 0 && (
-                    <p className="px-3 py-2 text-[11px] text-muted-foreground">No employees hold this role</p>
-                  )}
-                  {holders
-                    .filter((h) =>
-                      (approverSearch[i] ?? '').trim() === ''
-                        ? true
-                        : h.full_name.toLowerCase().includes((approverSearch[i] ?? '').toLowerCase()),
-                    )
-                    .map((h) => (
-                      <button
-                        key={h.id}
-                        type="button"
-                        onClick={() => {
-                          updateStep(i, { approver_employee_id: h.id, approver_name: h.full_name })
-                          setApproverSearch((prev) => ({ ...prev, [i]: '' }))
-                        }}
-                        className={cn(
-                          'block w-full px-3 py-1.5 text-left text-[12px] hover:bg-muted/40',
-                          selected === h.id && 'bg-teal-50 font-semibold text-teal-800 dark:bg-teal-950/40 dark:text-teal-200',
-                        )}
-                      >
-                        {h.full_name}
-                      </button>
-                    ))}
-                </div>
+                <p className="mt-1 text-[10px] text-muted-foreground">
+                  Active employees who currently hold this role (from staff role assignments in Admin &amp; Org).
+                </p>
                 <FieldError message={err(`steps.${i}.approver_employee_id`)} />
               </div>
             </div>

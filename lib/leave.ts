@@ -150,6 +150,8 @@ export interface ApprovalStep {
   roleLabel: string
   assigneeId: string
   assigneeName: string
+  /** The approver's job title, supplied by the server with the chain. */
+  assigneeTitle?: string
   via: string
   slaDays: number
   dueAt: string
@@ -521,6 +523,21 @@ export function formatDateTime(iso: string): string {
   if (Number.isNaN(d.getTime())) return iso
   const two = (n: number) => String(n).padStart(2, '0')
   return `${two(d.getDate())}/${two(d.getMonth() + 1)}/${d.getFullYear()} ${two(d.getHours())}:${two(d.getMinutes())}`
+}
+
+/**
+ * What to call an approver in a chain: their position title (from the server
+ * with the request, else the staff list), falling back to the workflow role.
+ */
+export function stepPosition(
+  step: Pick<ApprovalStep, 'assigneeId' | 'assigneeName' | 'assigneeTitle' | 'roleLabel'>,
+  employees: { id: string; name: string; title?: string }[],
+): string {
+  const person = step.assigneeId
+    ? employees.find((e) => e.id === step.assigneeId)
+    : employees.find((e) => e.name === step.assigneeName)
+  const known = (title?: string) => (title && title !== 'No position assigned' ? title.trim() : '')
+  return known(step.assigneeTitle) || known(person?.title) || step.roleLabel
 }
 
 export function isHrStep(step: Pick<ApprovalStep, 'role'>): boolean {

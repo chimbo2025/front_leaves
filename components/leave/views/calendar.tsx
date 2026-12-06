@@ -338,7 +338,7 @@ export function CalendarView() {
       <Modal
         open={detail !== null}
         onClose={() => setDetail(null)}
-        title={detail ? `${detail.ref} — absence details` : 'Absence detail'}
+        title="Absence details"
         subtitle="Approved or in-review leave with approval chain."
         size="lg"
       >

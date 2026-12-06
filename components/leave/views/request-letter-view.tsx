@@ -10,8 +10,7 @@ import {
   getLeaveTypeSafe,
   getZone,
   type ApprovalStep,
-  type LeaveRequest,
-} from '@/lib/leave'
+  type LeaveRequest, stepPosition } from '@/lib/leave'
 import { leaveApi, type ChainItem, type SignatureSeal } from '@/lib/leave-api'
 
 const ACCENT = '#0F5C54'
@@ -253,7 +252,7 @@ export function RequestLetterView({ request, signatures = [], chain = [], archiv
                 <li key={`${s.order}-${s.assigneeId || s.assigneeName}`} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 18, padding: '12px 2px', borderBottom: i < distinctApprovers.length - 1 ? `1px dashed ${BORDER}` : 'none' }}>
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: 13, fontWeight: 700 }}>{i + 1}. {s.assigneeName || '—'}</div>
-                    <div style={{ fontSize: 10, letterSpacing: '.06em', textTransform: 'uppercase', color: MUTED, marginTop: 1 }}>{s.roleLabels.join(' · ')}</div>
+                    <div style={{ fontSize: 10, letterSpacing: '.06em', textTransform: 'uppercase', color: MUTED, marginTop: 1 }}>{stepPosition(s, employees) || s.roleLabels.join(' · ')}</div>
                     <div style={{ fontSize: 11, color: state.color, fontWeight: 600, marginTop: 5 }}>{state.label}</div>
                   </div>
                   <div style={{ flexShrink: 0, width: 150, textAlign: 'center' }}>

@@ -2,7 +2,7 @@
 
 import { CheckCircle2, RotateCcw, XCircle, MessageSquareText } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { fmtShort, type ApprovalStep } from '@/lib/leave'
+import { fmtShort, type ApprovalStep, stepPosition } from '@/lib/leave'
 import { useLeave } from '@/components/leave/leave-context'
 
 const DECISION_META: Record<string, { icon: React.ComponentType<{ className?: string }>; label: string; cls: string }> = {
@@ -19,12 +19,7 @@ const DECISION_META: Record<string, { icon: React.ComponentType<{ className?: st
  */
 export function PreviousDecisions({ steps }: { steps: ApprovalStep[] }) {
   const { employees } = useLeave()
-  const positionForStep = (step: ApprovalStep) => {
-    const person = step.assigneeId
-      ? employees.find((e) => e.id === step.assigneeId)
-      : employees.find((e) => e.name === step.assigneeName)
-    return person?.title?.trim() || step.roleLabel
-  }
+  const positionForStep = (step: ApprovalStep) => stepPosition(step, employees)
   const acted = steps.filter((s) => {
     const d = s.decision ?? (['approved', 'returned', 'rejected'] as const).find((d) => d === s.status)
     return Boolean(d)

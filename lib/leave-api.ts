@@ -153,6 +153,8 @@ export interface ApprovalRoleDto {
   resolution_type: string
   is_active: boolean
   is_system_protected: boolean
+  /** Where the server read the role from: the approval-role catalog, or a role created in Admin. */
+  source?: 'catalog' | 'admin_role'
 }
 
 export interface PositionDto {
@@ -433,6 +435,7 @@ export interface RequestAssignment {
   assignee_id: string | null
   assignee_name: string | null
   assignee_initials?: string | null
+  assignee_title?: string | null
   /** `delegation` when this step was routed through an active delegation. */
   via?: string
   delegated_from_id?: string | null
@@ -584,6 +587,7 @@ export interface ChainItem {
   assignee_id: string | null
   assignee_name: string | null
   assignee_initials?: string | null
+  assignee_title?: string | null
   via: string
   sla_days: number
   due_at: string
@@ -652,7 +656,7 @@ export interface ArchivedLetter {
   }
   employee_org: { name: string | null; title: string | null; department: string | null; division: string | null; unit: string | null; zone: string | null }
   leave_type: { name: string | null; swahili: string | null }
-  assignments: { role: string; role_label: string; assignee_id: string | null; assignee_name: string | null; status: string; decision: 'approved' | 'returned' | 'rejected' | null; decided_at: string | null }[]
+  assignments: { role: string; role_label: string; assignee_id: string | null; assignee_name: string | null; assignee_title?: string | null; status: string; decision: 'approved' | 'returned' | 'rejected' | null; decided_at: string | null }[]
   nakala: NakalaRecipient[]
   signatures: SignatureSeal[]
 }

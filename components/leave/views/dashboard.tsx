@@ -25,8 +25,7 @@ import {
   recommendationsFor,
   getLeaveType,
   type Status,
-  type LeaveRequest,
-} from '@/lib/leave'
+  type LeaveRequest, stepPosition } from '@/lib/leave'
 import { useLeave } from '@/components/leave/leave-context'
 import { StatusPill, Avatar, TypePill, SectionHeading, Panel, EmptyState, RowMenu, Modal, Pagination, usePaged } from '@/components/leave/shared'
 import { RequestDetail } from '@/components/leave/request-detail'
@@ -176,7 +175,7 @@ export function DashboardView({ onNavigate }: { onNavigate?: (v: string) => void
                         .filter((s) => s.status === 'pending')
                         .slice(0, 3)
                         .map((s) => (
-                          <span key={s.order} title={s.roleLabel} className="rounded-full border-2 border-card">
+                          <span key={s.order} title={stepPosition(s, employees)} className="rounded-full border-2 border-card">
                             <Avatar id={s.assigneeId} size="sm" />
                           </span>
                         ))}
@@ -315,7 +314,7 @@ export function DashboardView({ onNavigate }: { onNavigate?: (v: string) => void
       <Modal
         open={detail !== null}
         onClose={() => setDetail(null)}
-        title={detail ? `${detail.ref} — application details` : 'Request details'}
+        title="Application details"
         subtitle="Full application, documents and approval chain."
         size="lg"
       >

@@ -10,8 +10,7 @@ import { formatDateTime,
   policyEffectiveAt,
   fmtShort,
   type LeaveRequest,
-  type ApprovalStep,
-} from '@/lib/leave'
+  type ApprovalStep, stepPosition } from '@/lib/leave'
 import { Avatar, StatusPill, TypePill, Modal, Btn } from '@/components/leave/shared'
 import { useLeave } from '@/components/leave/leave-context'
 import { LetterView, RequestLetterView, printLetter } from '@/components/leave/letter-view'
@@ -43,12 +42,7 @@ export function RequestDetail({ request, isHr = false, actions }: { request: Lea
   // The approval chain should show each approver's position title, not the
   // internal workflow role. Fall back to the role label when no position is
   // recorded for that person (e.g. a shared-queue step with no assignee yet).
-  const positionForStep = (step: ApprovalStep) => {
-    const person = step.assigneeId
-      ? employees.find((e) => e.id === step.assigneeId)
-      : employees.find((e) => e.name === step.assigneeName)
-    return person?.title?.trim() || step.roleLabel
-  }
+  const positionForStep = (step: ApprovalStep) => stepPosition(step, employees)
   const employeeOrgLabel =
     dept?.name ?? org?.department ?? org?.division ?? org?.unit ?? '—'
   const employeeZoneLabel = zone?.name ?? org?.zone ?? '—'

@@ -1,24 +1,21 @@
 'use client'
 
-import { SelectInput, TextInput } from '@/components/leave/shared'
+import { SelectInput } from '@/components/leave/shared'
 import type { LeaveReasonDto } from '@/lib/leave-api'
 
 /**
- * Request-form fields: the statutory reason (shown only for leave types that
- * have reasons configured) and the destination country for leave spent abroad.
+ * Request-form field: the statutory reason, shown only for leave types that
+ * have reasons configured. Anything else (such as leave taken abroad) is
+ * written by the employee in the comments.
  */
 export function LeaveReasonFields({
   reasons,
   reasonId,
-  abroad,
-  country,
   onChange,
 }: {
   reasons: LeaveReasonDto[]
   reasonId: string
-  abroad: boolean
-  country: string
-  onChange: (patch: { leaveReasonId?: string; abroad?: boolean; destinationCountry?: string }) => void
+  onChange: (patch: { leaveReasonId?: string }) => void
 }) {
   const selected = reasons.find((r) => String(r.id) === reasonId)
 
@@ -42,26 +39,6 @@ export function LeaveReasonFields({
         </div>
       )}
 
-      <div className="space-y-3">
-        <label className="flex items-center gap-2 text-[12px] text-foreground">
-          <input
-            type="checkbox"
-            checked={abroad}
-            onChange={(e) => onChange({ abroad: e.target.checked })}
-            className="accent-teal-700"
-          />
-          <span className="font-semibold">Nitatumia likizo nje ya nchi / Leave will be taken outside the country</span>
-        </label>
-        {abroad && (
-          <TextInput
-            label="Nchi / Country (required)"
-            value={country}
-            maxLength={120}
-            onChange={(e) => onChange({ destinationCountry: e.target.value })}
-            placeholder="e.g. Kenya"
-          />
-        )}
-      </div>
     </>
   )
 }

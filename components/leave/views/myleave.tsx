@@ -146,7 +146,7 @@ export function MyLeaveView() {
                     <tr
                       key={r.id}
                       onClick={() => setSelected(r)}
-                      title={`${r.ref} — view detail and letter`}
+                      title="View detail and letter"
                       className="text-[13px] align-middle cursor-pointer hover:bg-accent/40"
                     >
                       <td className="py-2.5 px-5"><TypePill leaveTypeId={r.leaveTypeId} showName /></td>
@@ -228,7 +228,7 @@ export function MyLeaveView() {
                   <li
                     key={r.id}
                     onClick={() => setSelected(r)}
-                    title={`${r.ref} — view detail and letter`}
+                    title="View detail and letter"
                     className="flex items-center gap-3 rounded-xl border border-border bg-warm dark:bg-muted/30 px-3 py-2.5 cursor-pointer hover:bg-accent/40"
                   >
                     <span className={cn('h-2.5 w-2.5 rounded-full shrink-0', typeOf(r.leaveTypeId)?.color ?? 'bg-zinc-400')} />

@@ -270,6 +270,123 @@ export function TextArea({
 }
 
 /**
+ * Single-choice dropdown with the search box inside the list. Typing filters
+ * the options; Enter picks the first match, Escape closes.
+ */
+export function SearchSelect({
+  label,
+  hint,
+  options,
+  value,
+  onChange,
+  placeholder = 'Select…',
+  searchPlaceholder = 'Type to search…',
+  emptyText = 'No matches',
+  loading,
+  disabled,
+}: {
+  label?: string
+  hint?: string
+  options: { value: string; label: string; hint?: string }[]
+  value: string
+  onChange: (next: string) => void
+  placeholder?: string
+  searchPlaceholder?: string
+  emptyText?: string
+  loading?: boolean
+  disabled?: boolean
+}) {
+  const [open, setOpen] = React.useState(false)
+  const [query, setQuery] = React.useState('')
+  const rootRef = React.useRef<HTMLDivElement>(null)
+  const inputRef = React.useRef<HTMLInputElement>(null)
+
+  React.useEffect(() => {
+    if (!open) {
+      setQuery('')
+      return
+    }
+    inputRef.current?.focus()
+    const onDocDown = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', onDocDown)
+    return () => document.removeEventListener('mousedown', onDocDown)
+  }, [open])
+
+  const needle = query.trim().toLowerCase()
+  const shown = needle === ''
+    ? options
+    : options.filter((o) => `${o.label} ${o.hint ?? ''}`.toLowerCase().includes(needle))
+  const chosen = options.find((o) => o.value === value)
+
+  const pick = (next: string) => {
+    onChange(next)
+    setOpen(false)
+  }
+
+  const control = (
+    <div ref={rootRef} className="relative">
+      <button
+        type="button"
+        disabled={disabled}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className={cn(inputCls, 'flex items-center justify-between gap-2 text-left', disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer')}
+      >
+        <span className={cn('truncate', !chosen && 'text-muted-foreground')}>
+          {chosen ? chosen.label : loading ? 'Loading…' : placeholder}
+        </span>
+        <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
+      </button>
+      {open && (
+        <div className="absolute z-50 mt-1 w-full rounded-xl border border-border bg-card shadow-lg">
+          <div className="border-b border-border p-2">
+            <input
+              ref={inputRef}
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setOpen(false)
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  if (shown[0]) pick(shown[0].value)
+                }
+              }}
+              placeholder={searchPlaceholder}
+              className="w-full rounded-lg border border-border bg-background px-3 py-1.5 text-[12px] text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-teal-500/40"
+            />
+          </div>
+          <ul role="listbox" className="max-h-60 overflow-y-auto py-1">
+            {loading && options.length === 0 && <li className="px-3 py-2 text-[11px] text-muted-foreground">Loading…</li>}
+            {!loading && shown.length === 0 && <li className="px-3 py-2 text-[11px] text-muted-foreground">{emptyText}</li>}
+            {shown.map((o) => (
+              <li key={o.value} role="option" aria-selected={o.value === value}>
+                <button
+                  type="button"
+                  onClick={() => pick(o.value)}
+                  className={cn(
+                    'flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-[12px] hover:bg-muted/50',
+                    o.value === value && 'bg-teal-50 font-semibold text-teal-800 dark:bg-teal-950/40 dark:text-teal-200',
+                  )}
+                >
+                  <span className="truncate">{o.label}</span>
+                  {o.hint && <span className="shrink-0 text-[10px] text-muted-foreground">{o.hint}</span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  )
+
+  return label ? <Field label={label} hint={hint}>{control}</Field> : control
+}
+
+/**
  * Multi-select dropdown. Unlike a native `<select multiple>` (which needs
  * ctrl-click and hides the selection count), this keeps chosen values visible
  * as chips and toggles them from a checkbox list. `value` is treated as a set:

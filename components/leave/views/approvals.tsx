@@ -29,8 +29,7 @@ import {
   type ApprovalStep,
   type LetterData,
   type Status,
-  type StepStatus,
-} from '@/lib/leave'
+  type StepStatus, stepPosition } from '@/lib/leave'
 import { useLeave } from '@/components/leave/leave-context'
 import {
   Avatar,
@@ -100,12 +99,7 @@ export function ApprovalsView({ onNavigate }: { onNavigate?: (v: string) => void
   // Display the person's position title instead of the internal workflow role
   // throughout the approval views. Falls back to the role label when the
   // assignee has no recorded position.
-  const positionForStep = (step: ApprovalStep) => {
-    const person = step.assigneeId
-      ? employees.find((e) => e.id === step.assigneeId)
-      : employees.find((e) => e.name === step.assigneeName)
-    return person?.title?.trim() || step.roleLabel
-  }
+  const positionForStep = (step: ApprovalStep) => stepPosition(step, employees)
   // Later steps stay `queued` until their turn, so counting pending steps made
   // every intermediate approver look final. The current step is final only
   // when nothing actionable remains after it (optional steps may be skipped).

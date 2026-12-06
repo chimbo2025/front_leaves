@@ -372,7 +372,7 @@ export function CasesView() {
       <Modal
         open={detailRequest !== null}
         onClose={() => setDetailRequestId(null)}
-        title={detailRequest ? `${detailRequest.ref} — request details` : 'Request details'}
+        title="Request details"
         subtitle="The docket attached to this approval chain."
         size="lg"
       >

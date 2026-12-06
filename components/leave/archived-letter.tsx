@@ -45,6 +45,7 @@ function toRequest(saved: ArchivedLetter): LeaveRequest {
       roleLabel: a.role_label,
       assigneeId: a.assignee_id ?? '',
       assigneeName: a.assignee_name ?? '',
+      assigneeTitle: a.assignee_title ?? undefined,
       via: 'standing',
       slaDays: 0,
       dueAt: '',

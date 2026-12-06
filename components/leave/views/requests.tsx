@@ -45,8 +45,7 @@ import {
   type Status,
   type LeaveType,
   type Delegation,
-  type WorkflowDef,
-} from '@/lib/leave'
+  type WorkflowDef, stepPosition } from '@/lib/leave'
 import { ApiError, leaveApi, type ChainItem } from '@/lib/leave-api'
 import { useLeave, type EmployeeRow } from '@/components/leave/leave-context'
 import {
@@ -84,8 +83,6 @@ interface PartState {
   employeeId: string
   leaveTypeId: string
   leaveReasonId: string
-  abroad: boolean
-  destinationCountry: string
   startDate: string
   endDate: string
   reason: string
@@ -155,8 +152,6 @@ export function RequestsView({ onNavigate }: { onNavigate?: (v: string) => void 
     employeeId: supervisorMode ? employees[0]?.id : employeeId,
     leaveTypeId: annualTypeId ?? leaveTypes[0]?.id ?? '',
     leaveReasonId: '',
-    abroad: false,
-    destinationCountry: '',
     startDate: addDays(TODAY, 21),
     endDate: addDays(TODAY, 30),
     reason: '',
@@ -324,14 +319,11 @@ export function RequestsView({ onNavigate }: { onNavigate?: (v: string) => void 
 
   const { reasonsFor } = useLeaveReasons()
 
-  /** Reason / country checks shared by the create and edit forms. */
+  /** Reason check shared by the create and edit forms. */
   const reasonProblem = (f: PartState): string | null => {
     const options = reasonsFor(f.leaveTypeId)
     if (options.length > 0 && !options.some((r) => String(r.id) === f.leaveReasonId)) {
       return 'Chagua sababu ya likizo hii (Select the reason for this leave).'
-    }
-    if (f.abroad && !f.destinationCountry.trim()) {
-      return 'Taja nchi utakayotumia likizo (Enter the country you will take the leave in).'
     }
     return null
   }
@@ -342,18 +334,16 @@ export function RequestsView({ onNavigate }: { onNavigate?: (v: string) => void 
       toast.error(problem)
       return
     }
-    const country = form.abroad ? form.destinationCountry.trim() : ''
     // A reason left over from another leave type is never sent.
     const leaveReasonId = reasonsFor(form.leaveTypeId).some((r) => String(r.id) === form.leaveReasonId) ? form.leaveReasonId : ''
     const occurrences = expandRecurrence(form)
     const targetEmployee = employees.find((row) => row.id === form.employeeId)
     const departmentName = (targetEmployee ? getDept(targetEmployee.departmentId)?.name : undefined) ?? 'Afisi Kuu'
-    const requestLetterBody = generateEmployeeRequestLetterBody(departmentName, typeOf(form.leaveTypeId)?.swahili || typeOf(form.leaveTypeId)?.name || form.leaveTypeId, country)
+    const requestLetterBody = generateEmployeeRequestLetterBody(departmentName, typeOf(form.leaveTypeId)?.swahili || typeOf(form.leaveTypeId)?.name || form.leaveTypeId)
     const scheduled = occurrences.map((o, i) => ({
       employeeId: form.employeeId,
       leaveTypeId: form.leaveTypeId,
       leaveReasonId: leaveReasonId || undefined,
-      destinationCountry: country || undefined,
       startDate: o.startDate,
       endDate: '',
       reason: occurrences.length > 1
@@ -374,8 +364,6 @@ export function RequestsView({ onNavigate }: { onNavigate?: (v: string) => void 
       employeeId: supervisorMode ? employees[0]?.id : employeeId,
       leaveTypeId: annualTypeId ?? leaveTypes[0]?.id ?? '',
       leaveReasonId: '',
-      abroad: false,
-      destinationCountry: '',
       startDate: addDays(TODAY, 21),
       endDate: addDays(TODAY, 30),
       reason: '',
@@ -400,7 +388,7 @@ export function RequestsView({ onNavigate }: { onNavigate?: (v: string) => void 
   const nextPending = (r: LeaveRequest) => r.steps.find((s) => s.status === 'pending')
 
   const openEdit = (r: LeaveRequest) => {
-    setEditForm({ employeeId: r.employeeId, leaveTypeId: r.leaveTypeId, leaveReasonId: r.leaveReasonId ?? '', abroad: Boolean(r.destinationCountry), destinationCountry: r.destinationCountry ?? '', startDate: r.startDate, endDate: r.endDate, reason: r.reason, requestBody: r.requestBody ?? '', documentName: '', documentFiles: [], repeat: 'once', repeatCount: 2, isHalfDay: r.isHalfDay ?? false, emergency: r.emergency ?? false, emergencyReason: r.emergencyReason ?? '' })
+    setEditForm({ employeeId: r.employeeId, leaveTypeId: r.leaveTypeId, leaveReasonId: r.leaveReasonId ?? '', startDate: r.startDate, endDate: r.endDate, reason: r.reason, requestBody: r.requestBody ?? '', documentName: '', documentFiles: [], repeat: 'once', repeatCount: 2, isHalfDay: r.isHalfDay ?? false, emergency: r.emergency ?? false, emergencyReason: r.emergencyReason ?? '' })
     setEditTarget(r)
   }
 
@@ -411,16 +399,14 @@ export function RequestsView({ onNavigate }: { onNavigate?: (v: string) => void 
       toast.error(problem)
       return
     }
-    const country = editForm.abroad ? editForm.destinationCountry.trim() : ''
     const targetEmployee = employees.find((row) => row.id === editForm.employeeId)
     const departmentName = (targetEmployee ? getDept(targetEmployee.departmentId)?.name : undefined) ?? 'Afisi Kuu'
     updateRequest(editTarget.id, {
       startDate: editForm.startDate,
       endDate: '',
       reason: editForm.reason,
-      requestBody: generateEmployeeRequestLetterBody(departmentName, typeOf(editForm.leaveTypeId)?.swahili || typeOf(editForm.leaveTypeId)?.name || editForm.leaveTypeId, country),
+      requestBody: generateEmployeeRequestLetterBody(departmentName, typeOf(editForm.leaveTypeId)?.swahili || typeOf(editForm.leaveTypeId)?.name || editForm.leaveTypeId, editTarget.destinationCountry),
       leaveReasonId: reasonsFor(editForm.leaveTypeId).some((r) => String(r.id) === editForm.leaveReasonId) ? editForm.leaveReasonId : undefined,
-      destinationCountry: country || undefined,
       isHalfDay: editForm.isHalfDay,
     })
     setEditTarget(null)
@@ -748,8 +734,6 @@ export function RequestsView({ onNavigate }: { onNavigate?: (v: string) => void 
           <LeaveReasonFields
             reasons={reasonsFor(form.leaveTypeId)}
             reasonId={form.leaveReasonId}
-            abroad={form.abroad}
-            country={form.destinationCountry}
             onChange={(patch) => setForm((f) => ({ ...f, ...patch }))}
           />
 
@@ -900,7 +884,7 @@ export function RequestsView({ onNavigate }: { onNavigate?: (v: string) => void 
                         <Avatar id={s.assigneeId} size="sm" />
                         <div className="min-w-0 flex-1">
                           <p className="text-[12px] font-semibold text-foreground truncate">{s.assigneeName}</p>
-                          <p className="text-[10px] text-muted-foreground truncate">{s.roleLabel}{s.via === 'delegation' ? ' · via delegation' : ''}</p>
+                          <p className="text-[10px] text-muted-foreground truncate">{stepPosition(s, employees)}{s.via === 'delegation' ? ' · via delegation' : ''}</p>
                         </div>
                         {s.role === 'FINAL_AUTHORITY' && (
                           <span className="text-[9px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400 shrink-0">final</span>
@@ -918,7 +902,7 @@ export function RequestsView({ onNavigate }: { onNavigate?: (v: string) => void 
       <Modal
         open={detail !== null}
         onClose={() => setDetail(null)}
-        title={detail ? `${detail.ref} — application details` : 'Request details'}
+        title="Application details"
         subtitle="Full application, documents and approval chain."
         size="lg"
         footer={
@@ -984,8 +968,6 @@ export function RequestsView({ onNavigate }: { onNavigate?: (v: string) => void 
               <LeaveReasonFields
                 reasons={reasonsFor(editForm.leaveTypeId)}
                 reasonId={editForm.leaveReasonId}
-                abroad={editForm.abroad}
-                country={editForm.destinationCountry}
                 onChange={(patch) => setEditForm((f) => ({ ...f, ...patch }))}
               />
               <TextArea label="Comments/Sababu" value={editForm.reason} onChange={(e) => setEditForm({ ...editForm, reason: e.target.value })} rows={3} />
@@ -1288,6 +1270,7 @@ function toApprovalStep(ci: ChainItem, i: number): ApprovalStep {
     roleLabel: ci.role_label,
     assigneeId: ci.assignee_id ?? '',
     assigneeName: ci.assignee_name ?? '',
+    assigneeTitle: ci.assignee_title ?? undefined,
     via: ci.via,
     slaDays: ci.sla_days,
     dueAt: ci.due_at,
