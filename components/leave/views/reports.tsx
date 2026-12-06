@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { toast } from 'sonner'
 import {
@@ -102,6 +102,9 @@ const PAYMENT_STATUS_FILTERS = ['pending', 'under_hr_review', 'hr_approved', 'hr
 /** Datasets whose rows are leave requests, so the page status filter applies. */
 const LEAVE_DATASETS = ['leave_requests', 'employee_history']
 
+/** True while the page is being prepared for paper: detail tables load every row. */
+const PrintAllContext = createContext(false)
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const CHART_COLORS = ['#0f766e', '#10b981', '#f59e0b', '#e11d48', '#0284c7', '#7c3aed', '#64748b']
 const TAB_TITLES: Record<string, string> = {
@@ -180,6 +183,21 @@ export function ReportsView() {
   const canPayments = hasPerm('reports.view_financial') || hasPerm('leave_payments.view_cross_zone')
   const canOwnHistory = hasPerm('reports.view_own')
   const canExport = hasPerm('reports.export')
+  const availableTabs = [
+    ...(canLegacyReports
+      ? [
+          { value: 'overview', label: 'Overview', icon: BarChart3 },
+          { value: 'workflow', label: 'Approval workflow', icon: Gauge },
+          { value: 'forecast', label: 'Staffing forecast', icon: TrendingUp },
+        ]
+      : []),
+    ...(canPayments || canOwnHistory ? [{ value: 'payments', label: 'Payments', icon: Wallet }] : []),
+  ]
+  // Someone who may only read payments never lands on a locked overview.
+  useEffect(() => {
+    if (availableTabs.length > 0 && !availableTabs.some((t) => t.value === tab)) setTab(availableTabs[0].value)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canLegacyReports, canPayments, canOwnHistory, tab])
 
   // Payments have their own statuses, so the leave-status filter is left out.
   const payParams: ReportFilters = {
@@ -228,6 +246,41 @@ export function ReportsView() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rangeKey, employeeId, canLegacyReports])
+
+  // With both dates set, the same-length period just before it is the baseline.
+  const [prevSummary, setPrevSummary] = useState<ReportSummary | null>(null)
+  const prevRange = (() => {
+    if (!from || !to) return null
+    const length = Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1
+    if (!(length > 0)) return null
+    const prevTo = addDays(from, -1)
+    return { from: addDays(prevTo, -(length - 1)), to: prevTo }
+  })()
+  useEffect(() => {
+    if (!canLegacyReports || !prevRange) {
+      setPrevSummary(null)
+      return
+    }
+    let cancelled = false
+    leaveApi.reports
+      .summary({ ...rangeParams, from: prevRange.from, to: prevRange.to })
+      .then((r) => {
+        if (!cancelled) setPrevSummary(r.data)
+      })
+      .catch(() => {
+        if (!cancelled) setPrevSummary(null)
+      })
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rangeKey, employeeId, canLegacyReports])
+  const vsPrevious = (now: number | undefined, before: number | undefined): string => {
+    if (now === undefined || before === undefined || !prevRange) return ''
+    if (before === 0) return now > 0 ? ' · up from none in the previous period' : ' · same as previous period (none)'
+    const pct = Math.round(((now - before) / before) * 100)
+    return pct === 0 ? ' · same as previous period' : ` · ${pct > 0 ? '▲' : '▼'} ${Math.abs(pct)}% vs previous period (${before})`
+  }
 
   // Payment Overview state.
   const [paySummary, setPaySummary] = useState<PaymentSummary | null>(null)
@@ -376,6 +429,7 @@ export function ReportsView() {
   // the server in full, so the paper copy is never a cut-down list.
   const [printRows, setPrintRows] = useState<DetailRequestRow[] | null>(null)
   const [printing, setPrinting] = useState(false)
+  const [printAll, setPrintAll] = useState(false)
   const printReport = async () => {
     if (printing) return
     setPrinting(true)
@@ -390,10 +444,17 @@ export function ReportsView() {
         setPrintRows(rows)
         await new Promise((resolve) => setTimeout(resolve, 300))
       }
+      // Open drill-down and payment tables load every row, not just their page.
+      setPrintAll(true)
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      for (let i = 0; i < 80 && document.querySelector('[data-print-ready="false"]'); i++) {
+        await new Promise((resolve) => setTimeout(resolve, 250))
+      }
       window.print()
     } catch {
       toast.error('The report rows could not be prepared for printing. Try again.')
     } finally {
+      setPrintAll(false)
       setPrinting(false)
     }
   }
@@ -530,6 +591,7 @@ export function ReportsView() {
   }
 
   return (
+    <PrintAllContext.Provider value={printAll}>
     <div className="mx-auto max-w-[1400px] px-4 sm:px-6 lg:px-8 py-6 space-y-6">
       {/* Letterhead: shown on paper only. */}
       <header className="hidden print:block border-b-2 border-slate-800 pb-3">
@@ -587,7 +649,7 @@ export function ReportsView() {
           </Btn>
         )}
         <span className="text-[11px] text-muted-foreground ml-auto">
-          Every tab uses the range and filters · Print/PDF prints the active tab only.
+          Every tab uses the range and filters · Print/PDF prints the active tab only · Set both dates to compare with the previous period.
           {from || to ? ` Showing ${from || 'start'} → ${to || 'latest'}.` : ' Showing all dates.'}{filtersActive ? ' Filters active.' : ''}
         </span>
       </div>
@@ -691,12 +753,7 @@ export function ReportsView() {
 
       <div className="print:hidden">
       <Tabs
-        tabs={[
-          { value: 'overview', label: 'Overview', icon: BarChart3 },
-          { value: 'workflow', label: 'Approval workflow', icon: Gauge },
-          { value: 'forecast', label: 'Staffing forecast', icon: TrendingUp },
-          ...((canPayments || canOwnHistory) ? [{ value: 'payments', label: 'Payments', icon: Wallet }] : []),
-        ]}
+        tabs={availableTabs}
         value={tab}
         onChange={(v) => { setTab(v); setDetail(null); setPayCat(null); setPayHistory(null) }}
       />
@@ -727,7 +784,7 @@ export function ReportsView() {
               onOpen={() => setDetail({ kind: 'approved-days', title: 'Approved days — detail' })}
               disabled={!canLegacyReports}
             >
-              <StatCard icon={CalendarCheck} label="Approved days" value={summary?.cards.approved_days.total ?? '…'} hint="in the report range · view detail" tone="teal" />
+              <StatCard icon={CalendarCheck} label="Approved days" value={summary?.cards.approved_days.total ?? '…'} hint={`in the report range · view detail${vsPrevious(summary?.cards.approved_days.total, prevSummary?.cards.approved_days.total)}`} tone="teal" />
             </ClickableCard>
             <ClickableCard
               title="View pending-request detail"
@@ -759,7 +816,7 @@ export function ReportsView() {
               onOpen={() => setDetail({ kind: 'requests', title: 'Requests logged — detail' })}
               disabled={!canLegacyReports}
             >
-              <StatCard icon={Hash} label="Requests logged" value={summary?.cards.requests_logged.total ?? '…'} hint="in filtered range · view detail" tone="sky" />
+              <StatCard icon={Hash} label="Requests logged" value={summary?.cards.requests_logged.total ?? '…'} hint={`in the report range · view detail${vsPrevious(summary?.cards.requests_logged.total, prevSummary?.cards.requests_logged.total)}`} tone="sky" />
             </ClickableCard>
           </div>
 
@@ -786,7 +843,7 @@ export function ReportsView() {
             </Panel>
 
             <Panel title="Request status mix" subtitle={`${totalLogged} request${totalLogged === 1 ? '' : 's'} logged in the range`}>
-              <div className="h-[240px]">
+              <div style={{ height: Math.max(200, statusRows.length * 30 + 30) }}>
                 <StatusMixChart rows={statusRows} />
               </div>
               <BreakdownTable
@@ -879,6 +936,7 @@ export function ReportsView() {
               filterKey={`overview-requests|${rangeKey}`}
               defaultSort="start_date"
               hideClose
+              skipPrintAll
               onClose={() => {}}
             />
           </div>
@@ -1091,6 +1149,7 @@ export function ReportsView() {
       </>
       )}
     </div>
+    </PrintAllContext.Provider>
   )
 }
 
@@ -1651,6 +1710,8 @@ function ServerDetailTable(props: {
   onClose: () => void
   /** Inline usage (e.g. Overview request detail) hides the close button. */
   hideClose?: boolean
+  /** Keep this table paged on paper (it is replaced by a full list elsewhere). */
+  skipPrintAll?: boolean
 }) {
   const [page, setPage] = useState(1)
   const [perPage, setPerPage] = useState(10)
@@ -1662,6 +1723,37 @@ function ServerDetailTable(props: {
   const [meta, setMeta] = useState<ReportPageMeta | null>(null)
   const [loading, setLoading] = useState(true)
   const [denied, setDenied] = useState(false)
+
+  // Preparing for paper: load every row of this table, 200 at a time.
+  const printAll = useContext(PrintAllContext) && !props.skipPrintAll
+  const [allRows, setAllRows] = useState<any[] | null>(null)
+  const [printDone, setPrintDone] = useState(false)
+  useEffect(() => {
+    if (!printAll) {
+      setAllRows(null)
+      setPrintDone(false)
+      return
+    }
+    let cancelled = false
+    ;(async () => {
+      const out: any[] = []
+      for (let p = 1; p <= 50; p++) {
+        const r = await props.fetchPage({ ...props.baseParams, page: p, per_page: 200, ...(appliedSearch ? { search: appliedSearch } : {}), ...(sort ? { sort, direction: dir } : {}) })
+        out.push(...r.data)
+        if (p >= r.meta.last_page) break
+      }
+      if (!cancelled) setAllRows(out)
+    })()
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setPrintDone(true)
+      })
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [printAll])
+  const shownRows = printAll && allRows ? allRows : rows
 
   useEffect(() => {
     setPage(1)
@@ -1716,6 +1808,7 @@ function ServerDetailTable(props: {
   }
 
   return (
+    <div data-print-ready={printAll ? String(printDone) : undefined}>
     <Panel
       title={props.title}
       subtitle={`${props.subtitle ?? ''}${meta ? ` · ${meta.total} row${meta.total === 1 ? '' : 's'} total` : ''}`}
@@ -1789,10 +1882,10 @@ function ServerDetailTable(props: {
           <tbody className="divide-y divide-border">
             {loading ? (
               <tr><td colSpan={props.columns.length} className="py-6 px-3 text-[12px] text-muted-foreground">Loading detail rows…</td></tr>
-            ) : rows.length === 0 ? (
+            ) : shownRows.length === 0 ? (
               <tr><td colSpan={props.columns.length} className="py-6 px-3 text-[12px] text-muted-foreground">No rows match the active filters.</td></tr>
             ) : (
-              rows.map((row, i) => (
+              shownRows.map((row, i) => (
                 <tr key={row.id ?? row.ref ?? i} className="text-[13px] align-middle">
                   {props.columns.map((c) => (
                     <td key={c.key} className="py-3 px-3">{c.render(row)}</td>
@@ -1820,6 +1913,7 @@ function ServerDetailTable(props: {
         </div>
       )}
     </Panel>
+    </div>
   )
 }
 
