@@ -33,7 +33,7 @@ export function ZoneUsageChart({ rows }: { rows: ZoneChartRow[] }) {
         <XAxis type="number" stroke="var(--muted-foreground)" tick={{ fontSize: 11 }} />
         <YAxis type="category" dataKey="zone" width={100} stroke="var(--muted-foreground)" tick={{ fontSize: 12 }} />
         <Tooltip contentStyle={TOOLTIP} />
-        <Bar dataKey="days" name="leave days" fill="#0f766e" radius={[0, 6, 6, 0]} />
+        <Bar dataKey="days" name="leave days" fill="#14b8a6" radius={[0, 6, 6, 0]} />
       </BarChart>
     </ResponsiveContainer>
   )
@@ -86,7 +86,7 @@ export function MonthlyDaysChart({ rows }: { rows: MonthlyChartRow[] }) {
         <XAxis dataKey="month" stroke="var(--muted-foreground)" tick={{ fontSize: 11 }} />
         <YAxis allowDecimals={false} stroke="var(--muted-foreground)" tick={{ fontSize: 11 }} />
         <Tooltip contentStyle={TOOLTIP} />
-        <Bar dataKey="days" name="days off" fill="#059669" radius={[6, 6, 0, 0]} />
+        <Bar dataKey="days" name="days off" fill="#10b981" radius={[6, 6, 0, 0]} />
       </BarChart>
     </ResponsiveContainer>
   )

@@ -695,6 +695,12 @@ export function statusLabel(s: Status): string {
   return map[s]
 }
 
+/** Label for any status code the server may send, including ones outside `Status`. */
+export function statusLabelFor(code: string): string {
+  const extra: Record<string, string> = { returned: 'Returned', completed: 'Completed' }
+  return extra[code] ?? (statusLabel as (s: string) => string | undefined)(code) ?? code.replaceAll('_', ' ')
+}
+
 export function statusSwahili(s: Status): string {
   const map: Record<Status, string> = {
     draft: 'Rasimu',

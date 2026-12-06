@@ -27,6 +27,7 @@ import { cn } from '@/lib/utils'
 import {
   fmtShort,
   addDays,
+  statusLabelFor,
   TODAY,
   type LeaveRequest,
 } from '@/lib/leave'
@@ -84,18 +85,9 @@ const STATUS_COLORS: Record<string, string> = {
   completed: '#0f766e',
 }
 
-const STATUS_LABELS: Record<string, string> = {
-  draft: 'Draft',
-  submitted: 'Submitted',
-  under_review: 'Under review',
-  approved: 'Approved',
-  returned: 'Returned',
-  returned_for_correction: 'Returned for correction',
-  rejected: 'Rejected',
-  withdrawn: 'Withdrawn',
-  paused_pending_handover: 'Paused — handover',
-  completed: 'Completed',
-}
+const STATUS_LABELS: Record<string, string> = Object.fromEntries(
+  Object.keys(STATUS_COLORS).map((code) => [code, statusLabelFor(code)]),
+)
 
 const LEAVE_STATUS_FILTERS = ['draft', 'submitted', 'under_review', 'approved', 'returned_for_correction', 'rejected', 'withdrawn', 'completed', 'paused_pending_handover'] as const
 const PAYMENT_STATUS_FILTERS = ['pending', 'under_hr_review', 'hr_approved', 'hr_rejected', 'sent_to_accounting', 'processing', 'paid', 'payment_rejected', 'cancelled'] as const
@@ -809,7 +801,7 @@ export function ReportsView() {
                 <StatCard icon={TrendingUp} label="Gender split" value={summary ? `${summary.cards.gender?.F ?? 0} / ${summary.cards.gender?.M ?? 0}` : '…'} hint="approved days F / M · view detail" tone="violet" />
               </ClickableCard>
             ) : (
-              <StatCard icon={Lock} label="Gender split" value="—" hint="restricted personnel data" tone="violet" />
+              <div title="Needs the gender-report permission. Ask HR for access."><StatCard icon={Lock} label="Gender split" value="—" hint="restricted · needs gender-report permission" tone="violet" /></div>
             )}
             <ClickableCard
               title="View logged-request detail"
@@ -1428,10 +1420,10 @@ function PaymentOverviewPanel(props: {
   const clearedHr = cards && caseOpened !== null ? Math.max(0, caseOpened - cards.pending_hr.total - cards.rejected.total) : null
   const paidCount = cards ? cards.paid.total : null
   const funnel = [
-    { label: 'Eligible pairs', count: eligibleCount, color: '#9BB8B2' },
-    { label: 'Payment case opened', count: caseOpened, color: '#5E9A90' },
-    { label: 'Cleared HR review', count: clearedHr, color: '#2F7A6F' },
-    { label: 'Paid', count: paidCount, color: '#0F5C54' },
+    { label: 'Eligible pairs', count: eligibleCount, color: '#7fb5ab' },
+    { label: 'Payment case opened', count: caseOpened, color: '#4fa99b' },
+    { label: 'Cleared HR review', count: clearedHr, color: '#2f9a8b' },
+    { label: 'Paid', count: paidCount, color: '#0f8a7a' },
   ]
   const funnelTotal = eligibleCount && eligibleCount > 0 ? eligibleCount : 1
 
@@ -1610,8 +1602,8 @@ function PaymentCategoryTable(props: {
 function ClickableCard({ title, onOpen, disabled, children }: { title: string; onOpen: () => void; disabled?: boolean; children: React.ReactNode }) {
   if (disabled) return <>{children}</>
   return (
-    <div onClick={onOpen} title={title} className="cursor-pointer rounded-2xl transition hover:ring-2 hover:ring-teal-600/40 focus:outline-none" role="button" tabIndex={0}
-      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onOpen() }}>
+    <div onClick={onOpen} title={title} className="cursor-pointer rounded-2xl transition hover:ring-2 hover:ring-teal-600/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600" role="button" tabIndex={0}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen() } }}>
       {children}
     </div>
   )
