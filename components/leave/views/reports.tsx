@@ -26,7 +26,6 @@ import {
 import { cn } from '@/lib/utils'
 import {
   fmtShort,
-  getEmployee,
   addDays,
   TODAY,
   type LeaveRequest,
@@ -39,6 +38,8 @@ import {
   type ReportFilters,
   type ReportSummary,
   type PaymentSummary,
+  type ApproverQueueRow,
+  type ZoneCoverageRow,
   type ReportPage,
   type ReportPageMeta,
   type DetailRequestRow,
@@ -97,6 +98,24 @@ const STATUS_LABELS: Record<string, string> = {
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const CHART_COLORS = ['#0f766e', '#10b981', '#f59e0b', '#e11d48', '#0284c7', '#7c3aed', '#64748b']
+const TAB_TITLES: Record<string, string> = {
+  overview: 'Overview',
+  workflow: 'Approval workflow',
+  forecast: 'Staffing forecast',
+  payments: 'Payments',
+}
+
+function monthLabel(key: string): string {
+  const [year, month] = key.split('-')
+  return `${MONTHS[Number(month) - 1] ?? month} ${year}`
+}
+
+/** One CSV cell: quoted when it holds a comma, quote or line break. */
+function csvCell(value: string | number | null | undefined): string {
+  const text = String(value ?? '')
+  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+}
 
 function readReportQuery(): URLSearchParams {
   if (typeof window === 'undefined') return new URLSearchParams()
@@ -104,7 +123,7 @@ function readReportQuery(): URLSearchParams {
 }
 
 export function ReportsView() {
-  const { requests, supervisorMode, canViewEmployee, leaveTypes, can, hasPerm, employeeId, allZones, allDepts, employees } = useLeave()
+  const { requests, supervisorMode, leaveTypes, can, hasPerm, employeeId, allZones, allDepts, employees } = useLeave()
   // Tab + range live in the URL so a filtered view is shareable and survives
   // reloads. window.location is read lazily (no Suspense boundary needed).
   // The redesign folds the old per-topic tabs into four sections; legacy
@@ -215,133 +234,135 @@ export function ReportsView() {
   const [payCat, setPayCat] = useState<{ kind: 'paid' | 'eligible-unpaid' | 'without-payment-request' | 'leave-taken-unpaid' | 'eligible-no-leave' | 'pending-hr' | 'pending-accounting' | 'processing' | 'rejected'; title: string } | null>(null)
   const [payHistory, setPayHistory] = useState<{ employeeId: string; name: string } | null>(null)
 
-  // `requests` already arrived scoped by the API; canViewEmployee keeps the
-  // client-side aggregation on the same boundary the server enforced.
-  const base: LeaveRequest[] = requests.filter((r) => canViewEmployee(r.employeeId))
-  const visible = base.filter((r) => {
-    if (from && r.endDate < from) return false
-    if (to && r.startDate > to) return false
-    return true
+  // Every figure on this page comes from the server. The request list held in
+  // memory is capped, so it is only used to open one request, never to count.
+  const [monthlyRows, setMonthlyRows] = useState<{ month: string; days: number }[]>([])
+  const [queue, setQueue] = useState<ApproverQueueRow[] | null>(null)
+  const [coverage, setCoverage] = useState<ZoneCoverageRow[] | null>(null)
+
+  useEffect(() => {
+    if (!canLegacyReports) {
+      setMonthlyRows([])
+      return
+    }
+    let cancelled = false
+    leaveApi.reports
+      .monthly({ from: from || '2000-01-01', to: to || '2100-12-31' })
+      .then((r) => {
+        if (!cancelled) setMonthlyRows(r.data.map((m) => ({ month: monthLabel(m.month), days: m.days })))
+      })
+      .catch(() => {
+        if (!cancelled) setMonthlyRows([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [from, to, employeeId, canLegacyReports])
+
+  useEffect(() => {
+    if (!canLegacyReports) {
+      setQueue(null)
+      setCoverage(null)
+      return
+    }
+    let cancelled = false
+    leaveApi.reports
+      .approverQueue()
+      .then((r) => {
+        if (!cancelled) setQueue(r.data)
+      })
+      .catch(() => {
+        if (!cancelled) setQueue([])
+      })
+    leaveApi.reports
+      .coverage({ from: TODAY, to: addDays(TODAY, 55) })
+      .then((r) => {
+        if (!cancelled) setCoverage(r.data)
+      })
+      .catch(() => {
+        if (!cancelled) setCoverage([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [employeeId, canLegacyReports])
+
+  // Eight weekly buckets per office: the most staff out on any day of the week.
+  const futureWeeks = (coverage ?? []).map((z) => {
+    const byDate = new Map(z.days.map((d) => [d.date, d.absent]))
+    const daily = Array.from({ length: 56 }, (_, i) => byDate.get(addDays(TODAY, i)) ?? 0)
+    const weeks = Array.from({ length: 8 }, (_, w) => Math.max(0, ...daily.slice(w * 7, w * 7 + 7)))
+    const maxOut = Math.max(0, ...daily)
+    return {
+      zone: z.zone,
+      staff: z.staff,
+      weeks,
+      weekStarts: Array.from({ length: 8 }, (_, w) => addDays(TODAY, w * 7)),
+      daysAhead: daily.reduce((sum, n) => sum + n, 0),
+      maxOut,
+      coverage: z.staff === 0 ? 100 : Math.max(0, Math.round(((z.staff - maxOut) / z.staff) * 100)),
+    }
   })
 
-  const byZone = allZones.map((z) => {
-    const items = visible.filter((r) => getEmployee(r.employeeId)?.zoneId === z.id)
-    return { zone: z.short, days: items.reduce((s, r) => s + r.days, 0), requests: items.length }
-  }).filter((x) => x.requests > 0)
-
-  const byType = leaveTypes.map((lt) => {
-    const items = visible.filter((r) => r.leaveTypeId === lt.id && (r.status === 'approved' || r.status === 'under_review'))
-    return { name: lt.short, value: items.reduce((s, r) => s + r.days, 0), color: lt.color }
-  }).filter((x) => x.value > 0)
-
-  const byGender = visible.filter((r) => r.status === 'approved').reduce<Record<string, number>>(
-    (acc, r) => {
-      const g = getEmployee(r.employeeId)?.gender
-      if (g) acc[g] = (acc[g] || 0) + r.days
-      return acc
-    },
-    {},
-  )
-
-  const pending = visible.filter((r) => r.status === 'submitted' || r.status === 'under_review')
-  const approvedDays = visible.filter((r) => r.status === 'approved').reduce((s, r) => s + r.days, 0)
-
-  const statusMix = Object.entries(STATUS_LABELS).map(([status, label]) => ({
-    status,
-    label,
-    value: visible.filter((r) => r.status === status).length,
-    color: STATUS_COLORS[status],
-  })).filter((x) => x.value > 0)
-
-  const monthly = (() => {
-    const acc: Record<string, number> = {}
-    visible.filter((r) => r.status === 'approved').forEach((r) => {
-      const key = r.startDate.slice(0, 7)
-      acc[key] = (acc[key] || 0) + r.days
-    })
-    return Object.entries(acc).sort((a, b) => a[0].localeCompare(b[0])).map(([k, days]) => ({
-      month: MONTHS[Number(k.slice(5)) - 1],
-      days,
-    }))
-  })()
-
-  const bottleneck = (() => {
-    const map = new Map<string, { assigneeId: string; count: number; overdue: number }>()
-    for (const r of visible) {
-      if (r.status !== 'submitted' && r.status !== 'under_review' && r.status !== 'returned_for_correction') continue
-      for (const s of r.steps) {
-        if (s.status !== 'pending') continue
-        const cur = map.get(s.assigneeId) ?? { assigneeId: s.assigneeId, count: 0, overdue: 0 }
-        cur.count++
-        if (s.dueAt < TODAY) cur.overdue++
-        map.set(s.assigneeId, cur)
-      }
-    }
-    return [...map.values()].sort((a, b) => b.count - a.count || b.overdue - a.overdue)
-  })()
-
-  // Weekly buckets for the forecast grid: busiest day per office, per week.
-  const futureWeeks = (() => {
-    const horizon = addDays(TODAY, 60)
-    const approved = visible.filter((r) => r.status === 'approved' && r.endDate >= TODAY && r.startDate <= horizon)
-    return allZones.map((z) => {
-      const staffInZone = employees.filter((e) => e.zoneId === z.id)
-      const out = approved.filter((r) => getEmployee(r.employeeId)?.zoneId === z.id)
-      const daily: number[] = []
-      for (let i = 0; i <= 60; i++) {
-        const day = addDays(TODAY, i)
-        daily.push(out.filter((r) => r.startDate <= day && r.endDate >= day).length)
-      }
-      const weeks: number[] = []
-      for (let w = 0; w < 8; w++) {
-        const slice = daily.slice(w * 7, w * 7 + 7)
-        weeks.push(slice.length ? Math.max(...slice) : 0)
-      }
-      const maxOut = Math.max(...daily)
-      const daysAhead = out.reduce((s, r) => s + r.days, 0)
-      return {
-        zone: z.short,
-        staff: staffInZone.length,
-        weeks,
-        weekStarts: Array.from({ length: 8 }, (_, w) => addDays(TODAY, w * 7)),
-        daysAhead,
-        maxOut,
-        coverage: staffInZone.length === 0 ? 100 : Math.round(((staffInZone.length - maxOut) / staffInZone.length) * 100),
-      }
-    })
-  })()
-  const future60 = futureWeeks
-
-  // Server aggregates drive the charts when available (same definition as
-  // every detail endpoint); client aggregates stand in while loading.
-  const zoneRows = (summary?.by_zone ?? byZone.map((z) => ({ zone_id: allZones.find((s) => s.short === z.zone)?.id ?? z.zone, ...z }))).map((z) => ({
-    zone_id: (z as { zone_id: string }).zone_id,
+  const zoneRows = (summary?.by_zone ?? []).map((z) => ({
+    zone_id: z.zone_id ?? 'none',
     zone: z.zone,
     requests: z.requests,
     days: z.days,
   }))
-  const typeRows = (summary?.by_type ?? byType.map((t) => ({ leave_type_id: leaveTypes.find((l) => l.short === t.name)?.id ?? t.name, name: t.name, days: t.value }))).map((t, i) => ({
-    leave_type_id: (t as { leave_type_id: string }).leave_type_id,
+  const typeRows = (summary?.by_type ?? []).map((t, i) => ({
+    leave_type_id: t.leave_type_id,
     name: t.name,
-    value: (t as { value?: number }).value ?? (t as unknown as { days: number }).days,
-    color: (t as { color?: string }).color ?? leaveTypes.find((l) => l.id === (t as { leave_type_id: string }).leave_type_id)?.color ?? ['#0f766e', '#10b981', '#f59e0b', '#e11d48', '#0284c7', '#7c3aed', '#64748b'][i % 7],
+    value: t.days,
+    color: leaveTypes.find((l) => l.id === t.leave_type_id)?.color ?? CHART_COLORS[i % CHART_COLORS.length],
   }))
-  const statusRows = (summary?.status_mix ?? statusMix.map((s) => ({ status: s.status, count: s.value }))).map((s) => ({
-    status: s.status,
-    label: STATUS_LABELS[s.status] ?? s.status,
-    value: (s as { value?: number }).value ?? (s as unknown as { count: number }).count,
-    color: STATUS_COLORS[s.status] ?? '#64748b',
-  }))
+  const statusOrder = Object.keys(STATUS_LABELS)
+  const statusRows = (summary?.status_mix ?? [])
+    .map((s) => ({
+      status: s.status,
+      label: STATUS_LABELS[s.status] ?? s.status,
+      value: s.count,
+      color: STATUS_COLORS[s.status] ?? '#64748b',
+    }))
+    .sort((a, b) => (statusOrder.indexOf(a.status) + 1 || 99) - (statusOrder.indexOf(b.status) + 1 || 99))
+  const COLORS = CHART_COLORS
 
-  const COLORS = ['#0f766e', '#10b981', '#f59e0b', '#e11d48', '#0284c7', '#7c3aed', '#64748b']
-
-  // Key findings — derived from the same aggregates the cards and tables use.
-  const totalLogged = statusRows.reduce((s, r) => s + r.value, 0)
-  const settledCount = statusRows.filter((r) => r.status === 'approved' || r.status === 'completed').reduce((s, r) => s + r.value, 0)
-  const approvedPct = totalLogged ? Math.round((settledCount / totalLogged) * 100) : 0
-  const overdueTotal = bottleneck.reduce((s, b) => s + b.overdue, 0)
-  const pendingTotal = summary?.cards.pending.total ?? pending.length
+  // Key findings — drafts and withdrawn requests never reached a decision, so
+  // they stay out of the approval rate.
+  const totalLogged = statusRows.reduce((sum, r) => sum + r.value, 0)
+  const submittedTotal = statusRows.filter((r) => r.status !== 'draft' && r.status !== 'withdrawn').reduce((sum, r) => sum + r.value, 0)
+  const approvedCount = statusRows.filter((r) => r.status === 'approved' || r.status === 'completed').reduce((sum, r) => sum + r.value, 0)
+  const approvedPct = submittedTotal ? Math.round((approvedCount / submittedTotal) * 100) : 0
+  const overdueTotal = (queue ?? []).reduce((sum, b) => sum + b.overdue, 0)
+  const pendingTotal = summary?.cards.pending.total ?? 0
   const worstZone = [...futureWeeks].filter((z) => z.staff > 0).sort((a, b) => a.coverage - b.coverage)[0]
+
+  // Print: the overview prints every request behind the totals, fetched from
+  // the server in full, so the paper copy is never a cut-down list.
+  const [printRows, setPrintRows] = useState<DetailRequestRow[] | null>(null)
+  const [printing, setPrinting] = useState(false)
+  const printReport = async () => {
+    if (printing) return
+    setPrinting(true)
+    try {
+      if (tab === 'overview' && canLegacyReports) {
+        const rows: DetailRequestRow[] = []
+        for (let page = 1; page <= 50; page++) {
+          const r = await leaveApi.reports.details('requests', { ...rangeParams, page, per_page: 200, sort: 'start_date', direction: 'asc' })
+          rows.push(...(r.data as DetailRequestRow[]))
+          if (page >= r.meta.last_page) break
+        }
+        setPrintRows(rows)
+        await new Promise((resolve) => setTimeout(resolve, 300))
+      }
+      window.print()
+    } catch {
+      toast.error('The report rows could not be prepared for printing. Try again.')
+    } finally {
+      setPrinting(false)
+    }
+  }
+  const printedBy = employees.find((e) => e.id === employeeId)?.name ?? ''
 
   // Export covers the ACTIVE tab with the ACTIVE filters only — never the
   // whole report. Server aggregates feed the cards/charts tabs so the file
@@ -349,52 +370,43 @@ export function ReportsView() {
   const exportCSV = () => {
     const head = [
       'DPP Zanzibar Leave System — usage report',
-      `Tab,${tab}`,
+      `Tab,${csvCell(TAB_TITLES[tab] ?? tab)}`,
       `Generated,${fmtShort(TODAY)}${from || to ? ` (filtered ${from || '…'} → ${to || '…'})` : ''}`,
-      '',
-    ]
-    const zoneLines = [
-      'Leave usage by zone',
-      'Zone,Requests,Leave days',
-      ...zoneRows.map((z) => `${z.zone},${z.requests},${z.days}`),
-      '',
-    ]
-    const typeLines = [
-      'Leave types used (approved + in review)',
-      'Type,Days',
-      ...typeRows.map((t) => `${t.name},${t.value}`),
-      '',
-    ]
-    const statusLines = [
-      'Request status mix',
-      'Status,Count',
-      ...statusRows.map((s) => `${s.label},${s.value}`),
       '',
     ]
     const body: string[] = (() => {
       switch (tab) {
         case 'overview':
           return [
-            ...zoneLines,
-            ...typeLines,
-            ...statusLines,
+            'Leave usage by zone (approved + in review)',
+            'Zone,Requests,Leave days',
+            ...zoneRows.map((z) => `${csvCell(z.zone)},${z.requests},${z.days}`),
+            '',
+            'Leave types used (approved + in review)',
+            'Type,Days',
+            ...typeRows.map((t) => `${csvCell(t.name)},${t.value}`),
+            '',
+            'Request status mix',
+            'Status,Count',
+            ...statusRows.map((r) => `${csvCell(r.label)},${r.value}`),
+            '',
             'Approved days per month',
             'Month,Days',
-            ...monthly.map((m) => `${m.month},${m.days}`),
+            ...monthlyRows.map((m) => `${csvCell(m.month)},${m.days}`),
             '',
           ]
         case 'forecast':
           return [
-            `Staffing forecast — next 60 days`,
-            'Zone,Staff in office,Days planned ahead,Max staff out,Coverage %',
-            ...future60.map((z) => `${z.zone},${z.staff},${z.daysAhead},${z.maxOut} of ${z.staff},${z.coverage}`),
+            'Staffing forecast — next 8 weeks',
+            'Zone,Staff in office,Staff-days out,Most staff out on one day,Coverage %',
+            ...futureWeeks.map((z) => `${csvCell(z.zone)},${z.staff},${z.daysAhead},${z.maxOut} of ${z.staff},${z.coverage}`),
             '',
           ]
         case 'workflow':
           return [
-            'Approval bottleneck',
-            'Approver,Pending actions,Overdue',
-            ...bottleneck.map((b) => `${getEmployee(b.assigneeId).name},${b.count},${b.overdue}`),
+            'Approval queue by approver',
+            'Approver,Position,Pending steps,Overdue',
+            ...(queue ?? []).map((b) => `${csvCell(b.name)},${csvCell(b.title)},${b.pending},${b.overdue}`),
             '',
           ]
         case 'payments': {
@@ -483,22 +495,34 @@ export function ReportsView() {
 
   return (
     <div className="mx-auto max-w-[1400px] px-4 sm:px-6 lg:px-8 py-6 space-y-6">
-      <SectionHeading
-        title="Reports"
-        subtitle={supervisorMode ? 'Office-wide usage, availability and staffing analysis — printable' : 'Usage and availability analytics — printable'}
-        actions={
-          <div className="flex items-center gap-2">
-            <Btn variant="outline" onClick={exportCSV}>
-              <Download className="w-4 h-4" /> Export CSV
-            </Btn>
-            <Btn variant="outline" onClick={() => window.print()}>
-              <Printer className="w-4 h-4" /> Print / export PDF
-            </Btn>
-          </div>
-        }
-      />
+      {/* Letterhead: shown on paper only. */}
+      <header className="hidden print:block border-b-2 border-slate-800 pb-3">
+        <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-600">Office of the Director of Public Prosecutions — Zanzibar</p>
+        <h1 className="mt-1 font-serif text-[20px] font-semibold text-slate-900">Leave report — {TAB_TITLES[tab] ?? tab}</h1>
+        <p className="mt-1 text-[11px] text-slate-700">
+          {from || to ? `Period: ${from ? fmtShort(from) : 'start'} → ${to ? fmtShort(to) : 'latest'}` : 'Period: all dates'}
+          {' · '}Generated {fmtShort(TODAY)}{printedBy ? ` by ${printedBy}` : ''}
+        </p>
+      </header>
 
-      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3">
+      <div className="print:hidden">
+        <SectionHeading
+          title="Reports"
+          subtitle={supervisorMode ? 'Office-wide usage, availability and staffing analysis — printable' : 'Usage and availability analytics — printable'}
+          actions={
+            <div className="flex items-center gap-2">
+              <Btn variant="outline" onClick={exportCSV}>
+                <Download className="w-4 h-4" /> Export CSV
+              </Btn>
+              <Btn variant="outline" onClick={() => void printReport()} disabled={printing}>
+                <Printer className="w-4 h-4" /> {printing ? 'Preparing…' : 'Print / export PDF'}
+              </Btn>
+            </div>
+          }
+        />
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3 print:hidden">
         <span className="flex items-center gap-2 text-[12px] font-semibold text-foreground">
           <CalendarRange className="w-4 h-4 text-teal-700" /> Report range
         </span>
@@ -527,12 +551,13 @@ export function ReportsView() {
         )}
         <span className="text-[11px] text-muted-foreground ml-auto">
           Every tab uses this range · Print/PDF exports the active tab only.
-          {from || to ? ` Showing ${from || 'start'} → ${to || 'today'}.` : ' Showing the full leave year.'}
+          {from || to ? ` Showing ${from || 'start'} → ${to || 'latest'}.` : ' Showing all dates.'}
         </span>
       </div>
 
       {canExport && (
         <Panel
+          className="print:hidden"
           title="Export detailed report rows"
           subtitle="Choose a dataset and filters. The export contains the records that make up the report, not only its summary totals."
           actions={
@@ -575,6 +600,7 @@ export function ReportsView() {
         </Panel>
       )}
 
+      <div className="print:hidden">
       <Tabs
         tabs={[
           { value: 'overview', label: 'Overview', icon: BarChart3 },
@@ -585,6 +611,7 @@ export function ReportsView() {
         value={tab}
         onChange={(v) => { setTab(v); setDetail(null); setPayCat(null); setPayHistory(null) }}
       />
+      </div>
 
       {summaryDenied && (
         <Panel title="Reports unavailable" subtitle="The server refused the summary request.">
@@ -611,21 +638,21 @@ export function ReportsView() {
               onOpen={() => setDetail({ kind: 'approved-days', title: 'Approved days — detail' })}
               disabled={!canLegacyReports}
             >
-              <StatCard icon={CalendarCheck} label="Approved days" value={summary?.cards.approved_days.total ?? approvedDays} hint="your date filter · view detail" tone="teal" />
+              <StatCard icon={CalendarCheck} label="Approved days" value={summary?.cards.approved_days.total ?? '…'} hint="in the report range · view detail" tone="teal" />
             </ClickableCard>
             <ClickableCard
               title="View pending-request detail"
               onOpen={() => setDetail({ kind: 'pending', title: 'Pending requests — detail' })}
               disabled={!canLegacyReports}
             >
-              <StatCard icon={Timer} label="Pending" value={summary?.cards.pending.total ?? pending.length} hint="awaiting decision · view detail" tone="amber" />
+              <StatCard icon={Timer} label="Pending" value={summary?.cards.pending.total ?? '…'} hint="awaiting decision · view detail" tone="amber" />
             </ClickableCard>
             <ClickableCard
               title="View staff detail"
               onOpen={() => setDetail({ kind: 'staff', title: 'Staff — detail' })}
               disabled={!canLegacyReports}
             >
-              <StatCard icon={Users} label="Staff" value={summary?.cards.staff.total ?? employees.length} hint={`across ${allZones.length} zones · view detail`} tone="emerald" />
+              <StatCard icon={Users} label="Staff" value={summary?.cards.staff.total ?? '…'} hint={`across ${allZones.length} zones · view detail`} tone="emerald" />
             </ClickableCard>
             {canGender ? (
               <ClickableCard
@@ -633,7 +660,7 @@ export function ReportsView() {
                 onOpen={() => setDetail({ kind: 'gender', param: 'F', title: 'Approved days — women' })}
                 disabled={!canLegacyReports}
               >
-                <StatCard icon={TrendingUp} label="Gender split" value={summary ? `${summary.cards.gender?.F ?? 0} / ${summary.cards.gender?.M ?? 0}` : `${byGender.F ?? 0} / ${byGender.M ?? 0}`} hint="approved days F / M · view detail" tone="violet" />
+                <StatCard icon={TrendingUp} label="Gender split" value={summary ? `${summary.cards.gender?.F ?? 0} / ${summary.cards.gender?.M ?? 0}` : '…'} hint="approved days F / M · view detail" tone="violet" />
               </ClickableCard>
             ) : (
               <StatCard icon={Lock} label="Gender split" value="—" hint="restricted personnel data" tone="violet" />
@@ -643,29 +670,29 @@ export function ReportsView() {
               onOpen={() => setDetail({ kind: 'requests', title: 'Requests logged — detail' })}
               disabled={!canLegacyReports}
             >
-              <StatCard icon={Hash} label="Requests logged" value={summary?.cards.requests_logged.total ?? visible.length} hint="in filtered range · view detail" tone="sky" />
+              <StatCard icon={Hash} label="Requests logged" value={summary?.cards.requests_logged.total ?? '…'} hint="in filtered range · view detail" tone="sky" />
             </ClickableCard>
           </div>
 
           <section aria-label="Key findings" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-            <FindingCard tag="Pipeline" tone="teal" text={totalLogged ? `${approvedPct}% of logged requests approved or done` : 'No requests logged in the range'} />
+            <FindingCard tag="Pipeline" tone="teal" text={!summary ? 'Loading…' : submittedTotal ? `${approvedCount} of ${submittedTotal} submitted requests approved (${approvedPct}%)` : 'No submitted requests in the range'} />
             <FindingCard tag="Queue" tone="sky" text={`${pendingTotal} request${pendingTotal === 1 ? '' : 's'} awaiting a decision`} />
             <FindingCard
               tag="SLA"
               tone={overdueTotal > 0 ? 'amber' : 'emerald'}
-              text={overdueTotal > 0 ? `${overdueTotal} approval step${overdueTotal === 1 ? '' : 's'} overdue — chains stalled` : 'All pending approvals within their due date'}
+              text={queue === null ? 'Loading…' : overdueTotal > 0 ? `${overdueTotal} approval step${overdueTotal === 1 ? '' : 's'} overdue — chains stalled` : 'All pending approvals within their due date'}
             />
             <FindingCard
               tag="Coverage"
               tone={worstZone && worstZone.coverage < 75 ? 'rose' : 'teal'}
-              text={worstZone ? `${worstZone.zone} at ${worstZone.coverage}% staff on its busiest day (next 8 weeks)` : 'No office has approved leave planned'}
+              text={coverage === null ? 'Loading…' : worstZone && worstZone.maxOut > 0 ? `${worstZone.zone} at ${worstZone.coverage}% staff in office on its busiest day (next 8 weeks)` : 'No approved leave planned in the next 8 weeks'}
             />
           </section>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <Panel title="Approved days per month" subtitle="Monthly approved days from the filtered range">
+            <Panel title="Approved days per month" subtitle="Leave days that fall in each month, split across month ends, within the report range">
               <div className="h-[300px]">
-                <MonthlyDaysChart rows={monthly} />
+                <MonthlyDaysChart rows={monthlyRows} />
               </div>
             </Panel>
 
@@ -696,7 +723,7 @@ export function ReportsView() {
               />
             </Panel>
 
-            <Panel title="Leave usage by zone" subtitle="Approved & in-review days per regional office — click a row for detail">
+            <Panel title="Leave usage by zone" subtitle="Approved & in-review requests per regional office — click a row for detail">
               <div className="h-[280px]">
                 <ZoneUsageChart rows={zoneRows} />
               </div>
@@ -750,20 +777,22 @@ export function ReportsView() {
             </Panel>
           </div>
 
-          <ServerDetailTable
-            title="Request detail"
-            subtitle="Server-paged · latest first · shares the report range"
-            fetchPage={(p) => leaveApi.reports.details('requests', p)}
-            columns={REQUEST_COLUMNS((id) => {
-              const found = requests.find((r) => String(r.id) === String(id))
-              if (found) setDetailRequest(found)
-            })}
-            baseParams={rangeParams}
-            filterKey={`overview-requests|${from ?? ''}|${to ?? ''}`}
-            defaultSort="start_date"
-            hideClose
-            onClose={() => {}}
-          />
+          <div className="print:hidden">
+            <ServerDetailTable
+              title="Request detail"
+              subtitle="Server-paged · latest first · shares the report range"
+              fetchPage={(p) => leaveApi.reports.details('requests', p)}
+              columns={REQUEST_COLUMNS((id) => {
+                const found = requests.find((r) => String(r.id) === String(id))
+                if (found) setDetailRequest(found)
+              })}
+              baseParams={rangeParams}
+              filterKey={`overview-requests|${from ?? ''}|${to ?? ''}`}
+              defaultSort="start_date"
+              hideClose
+              onClose={() => {}}
+            />
+          </div>
         </>
       )}
 
@@ -772,6 +801,11 @@ export function ReportsView() {
           title="Staffing forecast — next 8 weeks"
           subtitle="Staff on approved leave on each week's busiest day, by office — cell shows headcount out"
         >
+          {coverage === null ? (
+            <p className="text-[12px] text-muted-foreground">Loading the forecast…</p>
+          ) : futureWeeks.length === 0 ? (
+            <p className="text-[12px] text-muted-foreground">No active staff in your report scope.</p>
+          ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left">
               <thead>
@@ -819,19 +853,22 @@ export function ReportsView() {
               </tbody>
             </table>
           </div>
+          )}
           <div className="flex flex-wrap items-center gap-3 mt-4 text-[11px] text-muted-foreground">
             <span className="font-semibold">Share of office out:</span>
             <span className="inline-flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-emerald-100 dark:bg-emerald-950 border border-emerald-200 dark:border-emerald-900" /> under 12%</span>
             <span className="inline-flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-amber-100 dark:bg-amber-950 border border-amber-200 dark:border-amber-900" /> 12–19%</span>
             <span className="inline-flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-rose-100 dark:bg-rose-950 border border-rose-200 dark:border-rose-900" /> 20% or more</span>
-            <span className="ml-auto">Coverage = staff in office on the busiest day. Healthy 85%+, watch 75–84%, risk under 75%. Generated {fmtShort(TODAY)}.</span>
+            <span className="ml-auto">Coverage = share of active staff in your scope still in office on the office's busiest day; other absences (sick days, holidays) are not counted. Healthy 85%+, watch 75–84%, risk under 75%. Generated {fmtShort(TODAY)}.</span>
           </div>
         </Panel>
       )}
 
       {tab === 'workflow' && (
-        <Panel title="Approval bottleneck" subtitle="Pending steps per approver — overdue actions hold whole chains">
-          {bottleneck.length === 0 ? (
+        <Panel title="Approval bottleneck" subtitle="Open approval steps per approver — a step is overdue once its due date has passed">
+          {queue === null ? (
+            <p className="text-[12px] text-muted-foreground">Loading the approval queue…</p>
+          ) : queue.length === 0 ? (
             <p className="text-[12px] text-muted-foreground">No pending approvals anywhere — the pipeline is clear.</p>
           ) : (
             <div className="overflow-x-auto">
@@ -841,19 +878,22 @@ export function ReportsView() {
                     <th className="py-3 px-5 font-semibold">Approver</th>
                     <th className="py-3 px-3 font-semibold">Pending actions</th>
                     <th className="py-3 px-3 font-semibold">Overdue</th>
-                    <th className="py-3 px-3 font-semibold hidden sm:table-cell">Load</th>
+                    <th className="py-3 px-3 font-semibold hidden sm:table-cell print:table-cell">Load</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {bottleneck.map((b) => (
-                    <tr key={b.assigneeId} className="text-[13px]">
+                  {queue.map((b) => (
+                    <tr key={b.employee_id} className="text-[13px]">
                       <td className="py-3 px-5">
                         <div className="flex items-center gap-2">
-                          <Avatar id={b.assigneeId} size="sm" />
-                          <span className="font-semibold text-foreground whitespace-nowrap">{getEmployee(b.assigneeId).name}</span>
+                          <Avatar id={b.employee_id} name={b.name ?? undefined} size="sm" />
+                          <span>
+                            <span className="block font-semibold text-foreground whitespace-nowrap">{b.name ?? b.employee_id}</span>
+                            {b.title && <span className="block text-[11px] text-muted-foreground">{b.title}</span>}
+                          </span>
                         </div>
                       </td>
-                      <td className="py-3 px-3 tabular-nums font-medium">{b.count}</td>
+                      <td className="py-3 px-3 tabular-nums font-medium">{b.pending}</td>
                       <td className="py-3 px-3">
                         {b.overdue > 0 ? (
                           <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950 dark:text-rose-300 dark:border-rose-900 px-2 py-0.5 text-[10px] font-bold">
@@ -863,11 +903,11 @@ export function ReportsView() {
                           <span className="text-[11px] text-muted-foreground">within SLA</span>
                         )}
                       </td>
-                      <td className="py-3 px-3 hidden sm:table-cell">
+                      <td className="py-3 px-3 hidden sm:table-cell print:table-cell">
                         <div className="h-1.5 w-24 rounded-full bg-border overflow-hidden">
                           <div
-                            className={b.overdue > 0 ? 'bg-rose-500' : b.count >= 3 ? 'bg-amber-500' : 'bg-emerald-500'}
-                            style={{ width: `${Math.min(100, b.count * 18)}%`, height: '100%' }}
+                            className={b.overdue > 0 ? 'bg-rose-500' : b.pending >= 3 ? 'bg-amber-500' : 'bg-emerald-500'}
+                            style={{ width: `${Math.min(100, b.pending * 18)}%`, height: '100%' }}
                           />
                         </div>
                       </td>
@@ -926,16 +966,13 @@ export function ReportsView() {
         {detailRequest ? <RequestDetail request={detailRequest} isHr={can('documents', 'view_medical_documents')} /> : null}
       </Modal>
 
-      {/* Browser print includes the individual records behind the overview
-          totals, not just the charts and cards. The server-side PDF/CSV export
-          carries the same rows for archival. */}
-      {tab === 'overview' && canLegacyReports && (
+      {/* Paper copy of the overview: every request behind the totals, loaded
+          from the server in full when Print is pressed. */}
+      {tab === 'overview' && canLegacyReports && printRows && (
         <section className="hidden print:block mt-6">
-          <h2 className="text-[15px] font-bold text-foreground">
-            Individual requests behind the totals
-          </h2>
-          <p className="mt-1 mb-3 text-[11px] text-muted-foreground">
-            {from || to ? `${from || 'start'} → ${to || 'today'}` : 'Full leave year'} · {visible.length} record{visible.length === 1 ? '' : 's'}
+          <h2 className="text-[13px] font-bold text-slate-900">Individual requests behind the totals</h2>
+          <p className="mt-1 mb-2 text-[10px] text-slate-600">
+            {printRows.length} record{printRows.length === 1 ? '' : 's'} · {printRows.reduce((sum, r) => sum + (r.days ?? 0), 0)} days requested
           </p>
           <table className="w-full border-collapse text-left text-[9px]">
             <thead>
@@ -946,16 +983,16 @@ export function ReportsView() {
               </tr>
             </thead>
             <tbody>
-              {visible.length === 0 ? (
+              {printRows.length === 0 ? (
                 <tr><td colSpan={7} className="border border-slate-400 px-2 py-2">No requests match these filters.</td></tr>
-              ) : visible.map((r) => (
+              ) : printRows.map((r) => (
                 <tr key={r.id}>
                   <td className="border border-slate-300 px-2 py-1 font-mono">{r.ref}</td>
-                  <td className="border border-slate-300 px-2 py-1">{getEmployee(r.employeeId)?.name ?? r.employeeId}</td>
-                  <td className="border border-slate-300 px-2 py-1">{leaveTypes.find((t) => t.id === r.leaveTypeId)?.name ?? r.leaveTypeId}</td>
-                  <td className="border border-slate-300 px-2 py-1 whitespace-nowrap">{fmtShort(r.startDate)}</td>
-                  <td className="border border-slate-300 px-2 py-1 whitespace-nowrap">{r.endDate ? fmtShort(r.endDate) : '—'}</td>
-                  <td className="border border-slate-300 px-2 py-1 text-right">{r.days}</td>
+                  <td className="border border-slate-300 px-2 py-1">{r.employee?.full_name ?? '—'}</td>
+                  <td className="border border-slate-300 px-2 py-1">{r.leave_type?.name ?? '—'}</td>
+                  <td className="border border-slate-300 px-2 py-1 whitespace-nowrap">{r.start_date ? fmtShort(r.start_date) : '—'}</td>
+                  <td className="border border-slate-300 px-2 py-1 whitespace-nowrap">{r.end_date ? fmtShort(r.end_date) : '—'}</td>
+                  <td className="border border-slate-300 px-2 py-1 text-right">{r.days ?? '—'}</td>
                   <td className="border border-slate-300 px-2 py-1">{STATUS_LABELS[r.status] ?? r.status}</td>
                 </tr>
               ))}
@@ -1845,14 +1882,16 @@ function ServerDetailTable(props: {
       subtitle={`${props.subtitle ?? ''}${meta ? ` · ${meta.total} row${meta.total === 1 ? '' : 's'} total` : ''}`}
       actions={
         props.hideClose ? undefined : (
-          <Btn variant="outline" onClick={props.onClose}>
-            <X className="w-3.5 h-3.5" /> Close detail
-          </Btn>
+          <div className="print:hidden">
+            <Btn variant="outline" onClick={props.onClose}>
+              <X className="w-3.5 h-3.5" /> Close detail
+            </Btn>
+          </div>
         )
       }
     >
       <form
-        className="flex flex-wrap items-center gap-2 mb-3"
+        className="flex flex-wrap items-center gap-2 mb-3 print:hidden"
         onSubmit={(e) => {
           e.preventDefault()
           setAppliedSearch(search.trim())
@@ -1926,7 +1965,7 @@ function ServerDetailTable(props: {
         </table>
       </div>
       {meta && (
-        <div className="flex flex-wrap items-center gap-2 mt-3 text-[12px] text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-2 mt-3 text-[12px] text-muted-foreground print:hidden">
           <span>
             Page {meta.current_page} of {meta.last_page} · {meta.total} row{meta.total === 1 ? '' : 's'}
             {meta.from != null && meta.to != null ? ` (showing ${meta.from}–${meta.to})` : ''}

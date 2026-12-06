@@ -1093,6 +1093,8 @@ export interface TypeReportRow { leave_type: string; name: string; days: number;
 export interface GenderReportRow { gender: 'M' | 'F'; employees: number; requests: number }
 export interface BottleneckRow { role: string; pending: number; overdue: number; tip: string | null }
 export interface UpcomingRow { ref: string; employee: string; department_id: string | null; zone_id: string | null; leave_type: string; start_date: string; end_date: string; days: number }
+export interface ApproverQueueRow { employee_id: string; name: string | null; title: string | null; pending: number; overdue: number }
+export interface ZoneCoverageRow { zone_id: string; zone: string; staff: number; days: { date: string; absent: number }[] }
 export interface MonthlyRow { month: string; days: number; employees: number }
 export interface ForecastRow { department: string; requests: number; days: number; window: { earliest: string | null; latest: string | null } }
 export interface StaffingRow { date: string; absent_total: number; per_department: { department_id: string | null; absent: number }[]; tip: string | null }
@@ -1581,6 +1583,8 @@ export const leaveApi = {
     type: (params?: { from?: string; to?: string }) => request<{ data: TypeReportRow[] }>(`/reports/type${qs(params ?? {})}`),
     gender: (params?: { from?: string; to?: string }) => request<{ data: GenderReportRow[] }>(`/reports/gender${qs(params ?? {})}`),
     bottleneck: () => request<{ data: BottleneckRow[] }>(`/reports/bottleneck`),
+    approverQueue: () => request<{ data: ApproverQueueRow[] }>(`/reports/bottleneck/approvers`),
+    coverage: (params: { from: string; to: string }) => request<{ data: ZoneCoverageRow[] }>(`/reports/coverage${qs(params)}`),
     upcoming: (params?: { from?: string; to?: string }) => request<{ data: UpcomingRow[] }>(`/reports/upcoming${qs(params ?? {})}`),
     monthly: (params?: { from?: string; to?: string }) => request<{ data: MonthlyRow[] }>(`/reports/monthly${qs(params ?? {})}`),
     forecast: () => request<{ data: ForecastRow[] }>(`/reports/forecast`),

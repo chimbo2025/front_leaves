@@ -180,4 +180,20 @@
   body {
     background: #fff !important;
   }
+  /* Keep chart and bar colours on paper, repeat table headers across pages and
+     never split a table row. */
+  * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  thead {
+    display: table-header-group;
+  }
+  tr {
+    break-inside: avoid;
+  }
+}
+@page {
+  size: A4;
+  margin: 14mm;
 }
