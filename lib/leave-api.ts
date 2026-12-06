@@ -1583,10 +1583,10 @@ export const leaveApi = {
     type: (params?: { from?: string; to?: string }) => request<{ data: TypeReportRow[] }>(`/reports/type${qs(params ?? {})}`),
     gender: (params?: { from?: string; to?: string }) => request<{ data: GenderReportRow[] }>(`/reports/gender${qs(params ?? {})}`),
     bottleneck: () => request<{ data: BottleneckRow[] }>(`/reports/bottleneck`),
-    approverQueue: () => request<{ data: ApproverQueueRow[] }>(`/reports/bottleneck/approvers`),
-    coverage: (params: { from: string; to: string }) => request<{ data: ZoneCoverageRow[] }>(`/reports/coverage${qs(params)}`),
+    approverQueue: (params?: { zone_id?: string; department_id?: string; leave_type_id?: string }) => request<{ data: ApproverQueueRow[] }>(`/reports/bottleneck/approvers${qs(params ?? {})}`),
+    coverage: (params: { from: string; to: string; zone_id?: string; department_id?: string; leave_type_id?: string }) => request<{ data: ZoneCoverageRow[] }>(`/reports/coverage${qs(params)}`),
     upcoming: (params?: { from?: string; to?: string }) => request<{ data: UpcomingRow[] }>(`/reports/upcoming${qs(params ?? {})}`),
-    monthly: (params?: { from?: string; to?: string }) => request<{ data: MonthlyRow[] }>(`/reports/monthly${qs(params ?? {})}`),
+    monthly: (params?: { from?: string; to?: string; zone_id?: string; department_id?: string; leave_type_id?: string }) => request<{ data: MonthlyRow[] }>(`/reports/monthly${qs(params ?? {})}`),
     forecast: () => request<{ data: ForecastRow[] }>(`/reports/forecast`),
     staffing: (params?: { from?: string; to?: string }) => request<{ data: StaffingRow[] }>(`/reports/staffing${qs(params ?? {})}`),
     /** Office summary: card totals + zone/type/status aggregates, one definition shared with every detail endpoint. */

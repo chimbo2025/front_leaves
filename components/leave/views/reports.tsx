@@ -31,7 +31,7 @@ import {
   type LeaveRequest,
 } from '@/lib/leave'
 import { useLeave } from '@/components/leave/leave-context'
-import { SectionHeading, Panel, StatCard, Btn, Avatar, Tabs, Modal, Pagination, usePaged, SelectInput, TextInput } from '@/components/leave/shared'
+import { SectionHeading, Panel, StatCard, Btn, Avatar, Tabs, Modal, Pagination, usePaged, SelectInput, TextInput, SearchSelect } from '@/components/leave/shared'
 import {
   leaveApi,
   ApiError,
@@ -97,6 +97,11 @@ const STATUS_LABELS: Record<string, string> = {
   completed: 'Completed',
 }
 
+const LEAVE_STATUS_FILTERS = ['draft', 'submitted', 'under_review', 'approved', 'returned_for_correction', 'rejected', 'withdrawn', 'completed', 'paused_pending_handover'] as const
+const PAYMENT_STATUS_FILTERS = ['pending', 'under_hr_review', 'hr_approved', 'hr_rejected', 'sent_to_accounting', 'processing', 'paid', 'payment_rejected', 'cancelled'] as const
+/** Datasets whose rows are leave requests, so the page status filter applies. */
+const LEAVE_DATASETS = ['leave_requests', 'employee_history']
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const CHART_COLORS = ['#0f766e', '#10b981', '#f59e0b', '#e11d48', '#0284c7', '#7c3aed', '#64748b']
 const TAB_TITLES: Record<string, string> = {
@@ -145,11 +150,14 @@ export function ReportsView() {
   const [to, setTo] = useState(() => readReportQuery().get('to') ?? '')
   const [exportDataset, setExportDataset] = useState<string>('leave_requests')
   const [exportFormat, setExportFormat] = useState<'csv' | 'pdf'>('csv')
-  const [exportZone, setExportZone] = useState('')
-  const [exportDepartment, setExportDepartment] = useState('')
+  const [exportOpen, setExportOpen] = useState(false)
   const [exportEmployee, setExportEmployee] = useState('')
-  const [exportLeaveType, setExportLeaveType] = useState('')
-  const [exportStatus, setExportStatus] = useState('')
+  const [exportPayStatus, setExportPayStatus] = useState('')
+  // Page filters: every tab, table, export and printout follows them.
+  const [zoneF, setZoneF] = useState(() => readReportQuery().get('zone') ?? '')
+  const [deptF, setDeptF] = useState(() => readReportQuery().get('dept') ?? '')
+  const [typeF, setTypeF] = useState(() => readReportQuery().get('type') ?? '')
+  const [statusF, setStatusF] = useState(() => readReportQuery().get('status') ?? '')
   const [exportBusy, setExportBusy] = useState(false)
 
   useEffect(() => {
@@ -157,8 +165,12 @@ export function ReportsView() {
     p.set('tab', tab)
     if (from) p.set('from', from); else p.delete('from')
     if (to) p.set('to', to); else p.delete('to')
+    if (zoneF) p.set('zone', zoneF); else p.delete('zone')
+    if (deptF) p.set('dept', deptF); else p.delete('dept')
+    if (typeF) p.set('type', typeF); else p.delete('type')
+    if (statusF) p.set('status', statusF); else p.delete('status')
     window.history.replaceState(null, '', `${window.location.pathname}?${p.toString()}`)
-  }, [tab, from, to])
+  }, [tab, from, to, zoneF, deptF, typeF, statusF])
 
   const canGender = can('reports', 'view_gender_reports')
   // Tab-level authorization. The sidebar admits anyone with a report-related
@@ -169,10 +181,26 @@ export function ReportsView() {
   const canOwnHistory = hasPerm('reports.view_own')
   const canExport = hasPerm('reports.export')
 
-  const rangeParams: ReportFilters = {
+  // Payments have their own statuses, so the leave-status filter is left out.
+  const payParams: ReportFilters = {
     ...(from ? { from } : {}),
     ...(to ? { to } : {}),
+    ...(zoneF ? { zone_id: zoneF } : {}),
+    ...(deptF ? { department_id: deptF } : {}),
+    ...(typeF ? { leave_type_id: typeF } : {}),
   }
+  const rangeParams: ReportFilters = {
+    ...payParams,
+    ...(statusF ? { leave_status: statusF } : {}),
+  }
+  const rangeKey = JSON.stringify(rangeParams)
+  const filtersActive = Boolean(zoneF || deptF || typeF || statusF)
+  const filterSummary = [
+    zoneF ? `Zone: ${allZones.find((z) => z.id === zoneF)?.name ?? zoneF}` : '',
+    deptF ? `Department: ${allDepts.find((d) => d.id === deptF)?.name ?? deptF}` : '',
+    typeF ? `Leave type: ${leaveTypes.find((t) => t.id === typeF)?.name ?? typeF}` : '',
+    statusF ? `Status: ${STATUS_LABELS[statusF] ?? statusF}` : '',
+  ].filter(Boolean).join(' · ')
 
   // Server summary: card totals + zone/type/status aggregates share one
   // definition with every detail endpoint. While loading (or on network
@@ -199,7 +227,7 @@ export function ReportsView() {
       cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [from, to, employeeId, canLegacyReports])
+  }, [rangeKey, employeeId, canLegacyReports])
 
   // Payment Overview state.
   const [paySummary, setPaySummary] = useState<PaymentSummary | null>(null)
@@ -213,7 +241,7 @@ export function ReportsView() {
     let cancelled = false
     setPayDenied(false)
     leaveApi.reports
-      .paymentSummary(rangeParams)
+      .paymentSummary(payParams)
       .then((r) => {
         if (!cancelled) setPaySummary(r.data)
       })
@@ -224,7 +252,7 @@ export function ReportsView() {
       cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [from, to, employeeId, canPayments])
+  }, [rangeKey, employeeId, canPayments])
 
   // Drill-down selection. Detail tables fetch their own server pages; the
   // kind/param travels with the shared range filters.
@@ -236,6 +264,13 @@ export function ReportsView() {
 
   // Every figure on this page comes from the server. The request list held in
   // memory is capped, so it is only used to open one request, never to count.
+  // Zone, department and leave type narrow these views too; the status filter
+  // does not (they only ever look at approved leave or open approval steps).
+  const pageFilters = {
+    ...(zoneF ? { zone_id: zoneF } : {}),
+    ...(deptF ? { department_id: deptF } : {}),
+    ...(typeF ? { leave_type_id: typeF } : {}),
+  }
   const [monthlyRows, setMonthlyRows] = useState<{ month: string; days: number }[]>([])
   const [queue, setQueue] = useState<ApproverQueueRow[] | null>(null)
   const [coverage, setCoverage] = useState<ZoneCoverageRow[] | null>(null)
@@ -247,7 +282,7 @@ export function ReportsView() {
     }
     let cancelled = false
     leaveApi.reports
-      .monthly({ from: from || '2000-01-01', to: to || '2100-12-31' })
+      .monthly({ from: from || '2000-01-01', to: to || '2100-12-31', ...pageFilters })
       .then((r) => {
         if (!cancelled) setMonthlyRows(r.data.map((m) => ({ month: monthLabel(m.month), days: m.days })))
       })
@@ -257,7 +292,7 @@ export function ReportsView() {
     return () => {
       cancelled = true
     }
-  }, [from, to, employeeId, canLegacyReports])
+  }, [from, to, zoneF, deptF, typeF, employeeId, canLegacyReports])
 
   useEffect(() => {
     if (!canLegacyReports) {
@@ -267,7 +302,7 @@ export function ReportsView() {
     }
     let cancelled = false
     leaveApi.reports
-      .approverQueue()
+      .approverQueue(pageFilters)
       .then((r) => {
         if (!cancelled) setQueue(r.data)
       })
@@ -275,7 +310,7 @@ export function ReportsView() {
         if (!cancelled) setQueue([])
       })
     leaveApi.reports
-      .coverage({ from: TODAY, to: addDays(TODAY, 55) })
+      .coverage({ from: TODAY, to: addDays(TODAY, 55), ...pageFilters })
       .then((r) => {
         if (!cancelled) setCoverage(r.data)
       })
@@ -285,7 +320,7 @@ export function ReportsView() {
     return () => {
       cancelled = true
     }
-  }, [employeeId, canLegacyReports])
+  }, [zoneF, deptF, typeF, employeeId, canLegacyReports])
 
   // Eight weekly buckets per office: the most staff out on any day of the week.
   const futureWeeks = (coverage ?? []).map((z) => {
@@ -466,11 +501,12 @@ export function ReportsView() {
         filters: {
           ...(from ? { date_from: from } : {}),
           ...(to ? { date_to: to } : {}),
-          ...(exportZone ? { zone_id: exportZone } : {}),
-          ...(exportDepartment ? { department_id: exportDepartment } : {}),
+          ...(zoneF ? { zone_id: zoneF } : {}),
+          ...(deptF ? { department_id: deptF } : {}),
+          ...(typeF ? { leave_type_id: typeF } : {}),
           ...(exportEmployee ? { employee_id: exportEmployee } : {}),
-          ...(exportLeaveType ? { leave_type_id: exportLeaveType } : {}),
-          ...(exportStatus ? { status: exportStatus } : {}),
+          ...(LEAVE_DATASETS.includes(exportDataset) && statusF ? { status: statusF } : {}),
+          ...(exportDataset === 'payments' && exportPayStatus ? { status: exportPayStatus } : {}),
         },
       })
       if (created.data.status !== 'completed' || !created.data.is_downloadable) {
@@ -503,6 +539,7 @@ export function ReportsView() {
           {from || to ? `Period: ${from ? fmtShort(from) : 'start'} → ${to ? fmtShort(to) : 'latest'}` : 'Period: all dates'}
           {' · '}Generated {fmtShort(TODAY)}{printedBy ? ` by ${printedBy}` : ''}
         </p>
+        {filterSummary && <p className="mt-0.5 text-[11px] text-slate-700">{filterSummary}</p>}
       </header>
 
       <div className="print:hidden">
@@ -511,8 +548,8 @@ export function ReportsView() {
           subtitle={supervisorMode ? 'Office-wide usage, availability and staffing analysis — printable' : 'Usage and availability analytics — printable'}
           actions={
             <div className="flex items-center gap-2">
-              <Btn variant="outline" onClick={exportCSV}>
-                <Download className="w-4 h-4" /> Export CSV
+              <Btn variant="outline" onClick={() => setExportOpen(true)}>
+                <Download className="w-4 h-4" /> Export
               </Btn>
               <Btn variant="outline" onClick={() => void printReport()} disabled={printing}>
                 <Printer className="w-4 h-4" /> {printing ? 'Preparing…' : 'Print / export PDF'}
@@ -550,55 +587,107 @@ export function ReportsView() {
           </Btn>
         )}
         <span className="text-[11px] text-muted-foreground ml-auto">
-          Every tab uses this range · Print/PDF exports the active tab only.
-          {from || to ? ` Showing ${from || 'start'} → ${to || 'latest'}.` : ' Showing all dates.'}
+          Every tab uses the range and filters · Print/PDF prints the active tab only.
+          {from || to ? ` Showing ${from || 'start'} → ${to || 'latest'}.` : ' Showing all dates.'}{filtersActive ? ' Filters active.' : ''}
         </span>
       </div>
 
-      {canExport && (
-        <Panel
-          className="print:hidden"
-          title="Export detailed report rows"
-          subtitle="Choose a dataset and filters. The export contains the records that make up the report, not only its summary totals."
-          actions={
-            <div className="flex items-center gap-2">
-              <SelectInput label="Format" value={exportFormat} onChange={(e) => setExportFormat(e.target.value as 'csv' | 'pdf')}>
-                <option value="csv">CSV</option>
-                <option value="pdf">PDF</option>
-              </SelectInput>
-              <Btn onClick={() => void exportFullReport()} disabled={exportBusy}>
-                <Download className="w-4 h-4" /> {exportBusy ? 'Preparing…' : 'Export rows'}
+      <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-border bg-card px-4 py-3 print:hidden">
+        <label className="flex flex-col gap-1 text-[11px] font-semibold text-muted-foreground">
+          Zone
+          <select value={zoneF} onChange={(e) => setZoneF(e.target.value)} className="h-8 rounded-lg border border-input bg-card px-2 text-[12px] text-foreground">
+            <option value="">All zones</option>
+            {allZones.map((zone) => <option key={zone.id} value={zone.id}>{zone.name}</option>)}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-[11px] font-semibold text-muted-foreground">
+          Department
+          <select value={deptF} onChange={(e) => setDeptF(e.target.value)} className="h-8 max-w-[220px] rounded-lg border border-input bg-card px-2 text-[12px] text-foreground">
+            <option value="">All departments</option>
+            {allDepts.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-[11px] font-semibold text-muted-foreground">
+          Leave type
+          <select value={typeF} onChange={(e) => setTypeF(e.target.value)} className="h-8 rounded-lg border border-input bg-card px-2 text-[12px] text-foreground">
+            <option value="">All leave types</option>
+            {leaveTypes.map((type) => <option key={type.id} value={type.id}>{type.name}</option>)}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-[11px] font-semibold text-muted-foreground">
+          Request status
+          <select value={statusF} onChange={(e) => setStatusF(e.target.value)} className="h-8 rounded-lg border border-input bg-card px-2 text-[12px] text-foreground">
+            <option value="">All statuses</option>
+            {LEAVE_STATUS_FILTERS.map((status) => <option key={status} value={status}>{STATUS_LABELS[status] ?? status}</option>)}
+          </select>
+        </label>
+        {filtersActive && (
+          <Btn variant="ghost" onClick={() => { setZoneF(''); setDeptF(''); setTypeF(''); setStatusF('') }}>
+            <RotateCcw className="w-3.5 h-3.5" /> Clear filters
+          </Btn>
+        )}
+        <span className="text-[11px] text-muted-foreground ml-auto max-w-[360px]">
+          The status filter applies to request counts and tables; the forecast and approval queue follow zone, department and leave type.
+        </span>
+      </div>
+
+      <Modal
+        open={exportOpen}
+        onClose={() => { if (!exportBusy) setExportOpen(false) }}
+        title="Export"
+        subtitle="Both options use the report range and filters shown on the page."
+        size="md"
+      >
+        <div className="space-y-5">
+          <div className="rounded-xl border border-border p-4">
+            <p className="text-[13px] font-semibold text-foreground">Summary of this tab</p>
+            <p className="mt-1 text-[12px] text-muted-foreground">The totals and tables you see on {TAB_TITLES[tab] ?? tab}, as a CSV file.</p>
+            <div className="mt-3">
+              <Btn variant="outline" onClick={() => { exportCSV(); setExportOpen(false) }}>
+                <Download className="w-4 h-4" /> Download summary (CSV)
               </Btn>
             </div>
-          }
-        >
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
-            <SelectInput label="Report dataset" value={exportDataset} onChange={(e) => setExportDataset(e.target.value)}>
-              {REPORT_DATASETS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-            </SelectInput>
-            <SelectInput label="Zone" value={exportZone} onChange={(e) => setExportZone(e.target.value)}>
-              <option value="">All in my report scope</option>
-              {allZones.map((zone) => <option key={zone.id} value={zone.id}>{zone.name}</option>)}
-            </SelectInput>
-            <SelectInput label="Department / section" value={exportDepartment} onChange={(e) => setExportDepartment(e.target.value)}>
-              <option value="">All in my report scope</option>
-              {allDepts.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}
-            </SelectInput>
-            <SelectInput label="Employee" value={exportEmployee} onChange={(e) => setExportEmployee(e.target.value)}>
-              <option value="">All in my report scope</option>
-              {employees.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
-            </SelectInput>
-            <SelectInput label="Leave type" value={exportLeaveType} onChange={(e) => setExportLeaveType(e.target.value)}>
-              <option value="">All leave types</option>
-              {leaveTypes.map((type) => <option key={type.id} value={type.id}>{type.name}</option>)}
-            </SelectInput>
-            <SelectInput label="Status" value={exportStatus} onChange={(e) => setExportStatus(e.target.value)}>
-              <option value="">All statuses</option>
-              {['draft', 'submitted', 'under_review', 'approved', 'rejected', 'returned_for_correction', 'withdrawn', 'paid', 'processing', 'sent_to_accounting'].map((status) => <option key={status} value={status}>{status.replaceAll('_', ' ')}</option>)}
-            </SelectInput>
           </div>
-        </Panel>
-      )}
+
+          <div className="rounded-xl border border-border p-4">
+            <p className="text-[13px] font-semibold text-foreground">Detailed rows</p>
+            <p className="mt-1 text-[12px] text-muted-foreground">The individual records behind a report, as CSV or PDF.</p>
+            {canExport ? (
+              <div className="mt-3 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <SelectInput label="Report dataset" value={exportDataset} onChange={(e) => setExportDataset(e.target.value)}>
+                    {REPORT_DATASETS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                  </SelectInput>
+                  <SelectInput label="Format" value={exportFormat} onChange={(e) => setExportFormat(e.target.value as 'csv' | 'pdf')}>
+                    <option value="csv">CSV</option>
+                    <option value="pdf">PDF</option>
+                  </SelectInput>
+                </div>
+                <SearchSelect
+                  label="Employee (optional)"
+                  value={exportEmployee}
+                  onChange={setExportEmployee}
+                  options={[{ value: '', label: 'All employees in my report scope' }, ...employees.map((person) => ({ value: person.id, label: person.name }))]}
+                  searchPlaceholder="Search employees…"
+                  emptyText="No employee matches"
+                />
+                {exportDataset === 'payments' && (
+                  <SelectInput label="Payment status" value={exportPayStatus} onChange={(e) => setExportPayStatus(e.target.value)}>
+                    <option value="">All payment statuses</option>
+                    {PAYMENT_STATUS_FILTERS.map((status) => <option key={status} value={status}>{status.replaceAll('_', ' ')}</option>)}
+                  </SelectInput>
+                )}
+                {filterSummary && <p className="text-[11px] text-muted-foreground">Filters applied: {filterSummary}{!LEAVE_DATASETS.includes(exportDataset) && statusF ? ' (the status filter does not apply to this dataset)' : ''}</p>}
+                <Btn onClick={() => void exportFullReport()} disabled={exportBusy}>
+                  <Download className="w-4 h-4" /> {exportBusy ? 'Preparing…' : 'Export rows'}
+                </Btn>
+              </div>
+            ) : (
+              <p className="mt-3 flex items-center gap-2 text-[12px] text-muted-foreground"><Lock className="w-4 h-4" /> Detailed exports need the export permission.</p>
+            )}
+          </div>
+        </div>
+      </Modal>
 
       <div className="print:hidden">
       <Tabs
@@ -787,7 +876,7 @@ export function ReportsView() {
                 if (found) setDetailRequest(found)
               })}
               baseParams={rangeParams}
-              filterKey={`overview-requests|${from ?? ''}|${to ?? ''}`}
+              filterKey={`overview-requests|${rangeKey}`}
               defaultSort="start_date"
               hideClose
               onClose={() => {}}
@@ -928,7 +1017,7 @@ export function ReportsView() {
             canPayments={canPayments}
             canOwnHistory={canOwnHistory}
             ownEmployeeId={employeeId}
-            rangeParams={rangeParams}
+            rangeParams={payParams}
             payCat={payCat}
             setPayCat={setPayCat}
             payHistory={payHistory}
@@ -1291,7 +1380,7 @@ function ReportDetailPanel(props: {
   openRequestDetail: (id: string | number) => void
 }) {
   const { detail } = props
-  const filterKey = `${detail.kind}|${detail.param ?? ''}|${props.rangeParams.from ?? ''}|${props.rangeParams.to ?? ''}`
+  const filterKey = `${detail.kind}|${detail.param ?? ''}|${JSON.stringify(props.rangeParams)}`
   const cols = REQUEST_COLUMNS(props.openRequestDetail)
 
   if (detail.kind === 'staff') {
@@ -1477,8 +1566,8 @@ function PaymentOverviewPanel(props: {
     props.setPayCat(null)
     props.setPayHistory({ employeeId, name })
   }
-  const historyKey = props.payHistory ? `history|${props.payHistory.employeeId}` : null
-  const catKey = props.payCat ? `cat|${props.payCat.kind}` : null
+  const historyKey = props.payHistory ? `history|${props.payHistory.employeeId}|${JSON.stringify(props.rangeParams)}` : null
+  const catKey = props.payCat ? `cat|${props.payCat.kind}|${JSON.stringify(props.rangeParams)}` : null
 
   if (!props.canPayments && !props.canOwnHistory) {
     return (
@@ -1501,7 +1590,7 @@ function PaymentOverviewPanel(props: {
           fetchPage={(p) => leaveApi.reports.paymentHistory(props.ownEmployeeId, p)}
           columns={paymentCaseColumns(() => {})}
           baseParams={props.rangeParams}
-          filterKey={`own-history|${props.ownEmployeeId}|${props.rangeParams.from ?? ''}|${props.rangeParams.to ?? ''}`}
+          filterKey={`own-history|${props.ownEmployeeId}|${JSON.stringify(props.rangeParams)}`}
           defaultSort="created_at"
           onClose={() => {}}
         />
