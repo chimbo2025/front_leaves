@@ -4,6 +4,7 @@ import * as React from 'react'
 import { toast } from 'sonner'
 import { BadgeCheck, Eye, Hourglass, Printer, Wallet } from 'lucide-react'
 import { useLeave } from '@/components/leave/leave-context'
+import { PaymentCasesPanel } from '@/components/leave/payment-cases'
 import { LetterView, printLetter } from '@/components/leave/views/letter-view'
 import { Btn, EmptyState, Modal, Pagination, Panel, SectionHeading, StatCard, TableToolbar, TextInput, usePaged } from '@/components/leave/shared'
 import { leaveApi, ApiError, type PayoutRow } from '@/lib/leave-api'
@@ -223,6 +224,8 @@ export function PayoutsView() {
           {letter && <LetterView request={toLetterRequest(letter)} />}
         </div>
       </Modal>
+
+      <PaymentCasesPanel />
     </div>
   )
 }
