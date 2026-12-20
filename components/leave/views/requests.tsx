@@ -237,7 +237,9 @@ export function RequestsView({ onNavigate }: { onNavigate?: (v: string) => void 
 
   const employeeById = useMemo(() => new Map(employees.map((e) => [e.id, e])), [employees])
 
-  const scope = useMemo(() => requests.filter((r) => canViewEmployee(r.employeeId)), [requests, canViewEmployee])
+  // The server already scopes this list (own, approver, department/division/unit),
+  // so rows it returned are never hidden again here.
+  const scope = requests
   const filtered = useMemo(() => {
     return scope.filter((r) => {
       if (typeFilter !== 'all' && r.leaveTypeId !== typeFilter) return false

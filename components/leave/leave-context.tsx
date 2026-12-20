@@ -1472,6 +1472,8 @@ export function LeaveProvider({ children }: { children: React.ReactNode }) {
       if (!row) return false
       if (row.zoneId && requestScope.allowed_zone_ids.includes(row.zoneId)) return true
       if (row.departmentId && requestScope.allowed_department_ids.includes(row.departmentId)) return true
+      if (row.divisionId && requestScope.allowed_department_ids.includes(row.divisionId)) return true
+      if (row.unitId && requestScope.allowed_department_ids.includes(row.unitId)) return true
       return false
     },
     [requestScope, user, employees],
