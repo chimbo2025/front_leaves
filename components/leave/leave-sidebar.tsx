@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { cn } from '@/lib/utils'
 import {
   LayoutDashboard,
@@ -21,6 +21,7 @@ import {
   ChevronRight,
 } from 'lucide-react'
 import { useLeave } from '@/components/leave/leave-context'
+import { leaveApi } from '@/lib/leave-api'
 
 interface NavItem {
   id: string
@@ -107,6 +108,20 @@ export function LeaveSidebar({ activeView, onNavigate }: SidebarProps) {
   const [collapsed, setCollapsed] = useState(false)
   const { pendingApprovals, pendingDelegations, notifications, employeeId, supervisorMode, hasPerm, canViewEmployee } = useLeave()
 
+  // Accountants: approved leaves still waiting to be marked as paid.
+  const [awaitingPayment, setAwaitingPayment] = useState(0)
+  const canMarkPaid = hasPerm('leave_payouts.mark_paid')
+  useEffect(() => {
+    if (!canMarkPaid) { setAwaitingPayment(0); return }
+    let cancelled = false
+    const load = () => leaveApi.payouts.list()
+      .then((res) => { if (!cancelled) setAwaitingPayment(res.data.filter((row) => !row.is_paid).length) })
+      .catch(() => undefined)
+    void load()
+    const timer = window.setInterval(load, 60_000)
+    return () => { cancelled = true; window.clearInterval(timer) }
+  }, [canMarkPaid, activeView])
+
   const myPending = pendingApprovals.filter(
     (r) => supervisorMode || r.steps.some((s) => s.status === 'pending' && s.assigneeId === employeeId),
   ).length
@@ -121,7 +136,9 @@ export function LeaveSidebar({ activeView, onNavigate }: SidebarProps) {
         ? unread
         : id === 'delegations'
           ? delegationBadge
-          : 0
+          : id === 'payouts'
+            ? awaitingPayment
+            : 0
 
   // Hide pages the backend would refuse, so the nav reflects real capability
   // instead of offering a 403 on click.

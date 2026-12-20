@@ -145,11 +145,8 @@ export function LetterView({ request, chain = [], letter = null, signatures = []
     ? seal.actor_name ?? employees.find((row) => row.id === seal.actor_id)?.name ?? ''
     : ''
 
-  // The accounting officer is appended only when the leave is paid.
-  const copies: { key: string; name: string; position: string }[] = [
-    ...(recipients ?? []).map((r) => ({ key: r.id, name: r.name, position: r.position ?? '' })),
-    ...(recipients && request.isPaid ? [{ key: 'accounting', name: 'Mhasibu / Accounting Officer', position: '' }] : []),
-  ]
+  // NAKALA lists only the people the server resolved (the accounting officer is never a recipient).
+  const copies: { key: string; name: string; position: string }[] = (recipients ?? []).map((r) => ({ key: r.id, name: r.name, position: r.position ?? '' }))
 
   return (
     <div

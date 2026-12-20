@@ -86,6 +86,16 @@ const PASSWORD_PRESETS = ['Password123', 'Password1', 'ChangeMe1', 'Welcome2026'
  *  already holds them, so an existing grant can still be unchecked/removed. */
 const NON_ASSIGNABLE_ROLES = new Set<string>(['FINAL_AUTHORITY', 'DEPT_HEAD', 'ZONAL_HEAD'])
 
+function Paged<T>({ items, size = 10, children }: { items: T[]; size?: number; children: (rows: T[]) => React.ReactNode }) {
+  const pg = usePaged(items, size)
+  return (
+    <>
+      {children(pg.items)}
+      {pg.total > 5 && <Pagination page={pg.page} pageSize={pg.size} total={pg.total} onPage={pg.setPage} onPageSize={pg.setSize} />}
+    </>
+  )
+}
+
 function passwordIsValid(value: string): boolean {
   return value.length >= 8 && /[a-z]/.test(value) && /[A-Z]/.test(value) && /\d/.test(value)
 }
@@ -117,6 +127,7 @@ export function SettingsView() {
     updateDepartment,
     removeDepartment,
     createRole,
+    roleVisibility,
     updateRole,
     deleteRole,
     systemRoleIds,
@@ -250,9 +261,9 @@ export function SettingsView() {
   const [posDeptFilter, setPosDeptFilter] = useState('all')
   const [posDraft, setPosDraft] = useState({ title: '', departmentId: '', divisionId: '', unitId: '' })
   const [roleOpen, setRoleOpen] = useState(false)
-  const [roleDraft, setRoleDraft] = useState({ label: '', description: '' })
+  const [roleDraft, setRoleDraft] = useState({ label: '', description: '', visibilityScope: '' })
   const [roleEdit, setRoleEdit] = useState<{ id: string; label: string; description: string } | null>(null)
-  const [roleEditDraft, setRoleEditDraft] = useState({ label: '', description: '' })
+  const [roleEditDraft, setRoleEditDraft] = useState({ label: '', description: '', visibilityScope: '' })
   const [roleDelete, setRoleDelete] = useState<string | null>(null)
   const [regOpen, setRegOpen] = useState(false)
   const [regBusy, setRegBusy] = useState(false)
@@ -538,7 +549,7 @@ export function SettingsView() {
   const saveRole = () => {
     if (!roleDraft.label.trim()) return
     createRole(roleDraft)
-    setRoleDraft({ label: '', description: '' })
+    setRoleDraft({ label: '', description: '', visibilityScope: '' })
     setRoleOpen(false)
   }
 
@@ -857,7 +868,7 @@ export function SettingsView() {
               }
             >
               <div className="space-y-2.5">
-                {allZones.map((z) => {
+                <Paged items={allZones}>{(rows) => rows.map((z) => {
                   const custom = customZones.some((cz) => cz.id === z.id)
                   return (
                     <div key={z.id} className={cn('rounded-xl border px-3 py-2.5', custom ? 'border-teal-300 bg-teal-50/60 dark:bg-teal-950/40 dark:border-teal-900' : z.isPemba ? 'border-violet-200 bg-violet-50 dark:bg-violet-950 dark:border-violet-900' : 'border-border bg-warm dark:bg-muted/30')}>
@@ -918,7 +929,7 @@ export function SettingsView() {
                       </div>
                     </div>
                   )
-                })}
+                })}</Paged>
               </div>
             </Panel>
           )}
@@ -948,7 +959,7 @@ export function SettingsView() {
                 </SelectInput>
               </div>
               <div className="space-y-2.5 max-h-[520px] overflow-y-auto pr-1">
-                {depts.map((d) => {
+                <Paged items={depts}>{(rows) => rows.map((d) => {
                   const custom = customDepartments.some((cd) => cd.id === d.id)
                   return (
                     <div key={d.id} className="flex items-center gap-2.5 rounded-xl border border-border bg-warm dark:bg-muted/30 px-3 py-2.5">
@@ -1005,7 +1016,7 @@ export function SettingsView() {
                       )}
                     </div>
                   )
-                })}
+                })}</Paged>
               </div>
             </Panel>
           )}
@@ -1023,7 +1034,7 @@ export function SettingsView() {
               }
             >
               <div className="space-y-2.5 max-h-[520px] overflow-y-auto pr-1">
-                {divisions.map((d) => (
+                <Paged items={divisions}>{(rows) => rows.map((d) => (
                   <div key={d.id} className="flex items-center gap-2.5 rounded-xl border border-border bg-warm dark:bg-muted/30 px-3 py-2.5">
                     <Network className="w-4 h-4 text-teal-700 flex-shrink-0" />
                     <div className="min-w-0 flex-1">
@@ -1042,7 +1053,7 @@ export function SettingsView() {
                       </>
                     )}
                   </div>
-                ))}
+                ))}</Paged>
               </div>
             </Panel>
           )}
@@ -1060,7 +1071,7 @@ export function SettingsView() {
               }
             >
               <div className="space-y-2.5 max-h-[520px] overflow-y-auto pr-1">
-                {units.map((d) => (
+                <Paged items={units}>{(rows) => rows.map((d) => (
                   <div key={d.id} className="flex items-center gap-2.5 rounded-xl border border-border bg-warm dark:bg-muted/30 px-3 py-2.5">
                     <Users className="w-4 h-4 text-teal-700 flex-shrink-0" />
                     <div className="min-w-0 flex-1">
@@ -1078,7 +1089,7 @@ export function SettingsView() {
                       </>
                     )}
                   </div>
-                ))}
+                ))}</Paged>
               </div>
             </Panel>
           )}
@@ -1086,7 +1097,7 @@ export function SettingsView() {
           {orgTab === 'separation' && (
             <Panel title="Regional data separation" subtitle="Least-privilege access control">
               <div className="space-y-2.5">
-                {allZones.map((z) => (
+                <Paged items={allZones}>{(rows) => rows.map((z) => (
                   <div key={z.id} className="flex items-center gap-2.5 rounded-xl border border-border bg-warm dark:bg-muted/30 px-3 py-2.5">
                     <Lock className="w-4 h-4 text-teal-700" />
                     <div className="flex-1">
@@ -1099,7 +1110,7 @@ export function SettingsView() {
                     </div>
                     <ShieldCheck className="w-4 h-4 text-emerald-500" />
                   </div>
-                ))}
+                ))}</Paged>
                 <p className="text-[11px] text-muted-foreground leading-relaxed">
                   Central oversight permission is reserved for the DPP, HR Director and Deputy — mirroring the decentralised-but-accountable structure.
                   Newly created zones follow the same rule: staff in that zone only see their own zone unless <span className="font-mono">approve_zone</span> / central permission is granted.
@@ -1131,6 +1142,7 @@ export function SettingsView() {
                 ))}
               </SelectInput>
             </div>
+            <Paged items={positionOptions.filter((p) => positionMatchesFilter(p, posDeptFilter)).sort((a, b) => a.title.localeCompare(b.title))}>{(rows) => (
             <div className="overflow-x-auto">
               <table className="w-full text-left">
                 <thead>
@@ -1141,10 +1153,7 @@ export function SettingsView() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {positionOptions
-                    .filter((p) => positionMatchesFilter(p, posDeptFilter))
-                    .sort((a, b) => a.title.localeCompare(b.title))
-                    .map((p) => (
+                  {rows.map((p) => (
                       <tr key={p.id} className="text-[13px] align-middle">
                         <td className="py-3 px-5">
                           <div className="flex items-center gap-2.5">
@@ -1180,6 +1189,7 @@ export function SettingsView() {
                 </tbody>
               </table>
             </div>
+            )}</Paged>
             <p className="text-[11px] text-muted-foreground mt-3">
               Deleting a job title keeps employees and clears their position assignment; employee roles are unaffected.
             </p>
@@ -1399,7 +1409,7 @@ export function SettingsView() {
               }
             >
               <div className="space-y-2">
-                {allRoleIds.map((key) => {
+                <Paged items={allRoleIds}>{(rows) => rows.map((key) => {
                   const custom = !systemRoleIds.includes(key)
                   const desc = roleDescriptions[key] || roleScopeText(key)
                   const holders = employees.filter((e) => e.roleIds.includes(key)).length
@@ -1428,7 +1438,7 @@ export function SettingsView() {
                           <>
                             <button
                               type="button"
-                              onClick={() => { setRoleEdit({ id: key, label: roleName(key), description: roleDescriptions[key] ?? desc }); setRoleEditDraft({ label: roleName(key), description: roleDescriptions[key] ?? desc }) }}
+                              onClick={() => { setRoleEdit({ id: key, label: roleName(key), description: roleDescriptions[key] ?? desc }); setRoleEditDraft({ label: roleName(key), description: roleDescriptions[key] ?? desc, visibilityScope: roleVisibility[key] ?? '' }) }}
                               className="inline-flex h-6 w-6 items-center justify-center rounded-lg border border-border text-foreground hover:bg-card transition"
                               aria-label={`Edit ${roleName(key)}`}
                             >
@@ -1449,13 +1459,13 @@ export function SettingsView() {
                       <p className="text-[10px] text-muted-foreground/70 mt-1 font-mono">{key}</p>
                     </div>
                   )
-                })}
+                })}</Paged>
               </div>
               {archivedRoles.length > 0 && (
                 <div className="mt-5">
                   <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground mb-2">Archived roles — grant nothing until restored</p>
                   <div className="space-y-2">
-                    {archivedRoles.map((role) => (
+                    <Paged items={archivedRoles}>{(rows) => rows.map((role) => (
                       <div key={role.id} className="flex items-center gap-3 rounded-xl border border-dashed border-border px-3 py-2.5">
                         <div className="min-w-0 flex-1">
                           <p className="text-[13px] font-semibold text-muted-foreground">{role.label}</p>
@@ -1465,7 +1475,7 @@ export function SettingsView() {
                           <Btn variant="outline" onClick={() => void restoreRole(role.id)}>Restore</Btn>
                         )}
                       </div>
-                    ))}
+                    ))}</Paged>
                   </div>
                 </div>
               )}
@@ -1493,7 +1503,7 @@ export function SettingsView() {
                 </SelectInput>
               </div>
               <div className="space-y-2.5">
-                {(permissionCodes.length ? permissionCodes : ROLE_PERMISSION_CODE_META).map((c) => {
+                <Paged items={(permissionCodes.length ? permissionCodes : ROLE_PERMISSION_CODE_META)}>{(rows) => rows.map((c) => {
                   const on = (matrix[matrixRole]?.[c.module] ?? []).includes(c.code)
                   return (
                     <div key={c.code} className="flex items-center gap-3 rounded-xl border border-border bg-warm dark:bg-muted/30 px-3 py-2.5">
@@ -1518,7 +1528,7 @@ export function SettingsView() {
                       <span className="text-[10px] font-mono text-muted-foreground capitalize shrink-0">{c.module}</span>
                     </div>
                   )
-                })}
+                })}</Paged>
               </div>
               <p className="text-[11px] text-muted-foreground mt-3 leading-relaxed">
                 Example — remove <span className="font-mono">view_medical_documents</span> from HR and restricted medical records disappear from the documents view instantly.
@@ -1550,20 +1560,21 @@ export function SettingsView() {
                     <h3 className="text-sm font-semibold mb-2">Anomalies ({permissionAudit.anomalies.length})</h3>
                     {permissionAudit.anomalies.length ? (
                       <div className="space-y-2">
-                        {permissionAudit.anomalies.map((item, i) => (
+                        <Paged items={permissionAudit.anomalies}>{(rows) => rows.map((item, i) => (
                           <div key={`${item.code}-${item.entity_id ?? i}`} className={cn('rounded-lg border px-3 py-2 text-xs', item.severity === 'critical' ? 'border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200' : item.severity === 'warning' ? 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200' : 'border-border bg-warm text-muted-foreground')}>
                             <span className="font-semibold uppercase">{item.severity}</span> · {item.message}
                           </div>
-                        ))}
+                        ))}</Paged>
                       </div>
                     ) : <p className="text-xs text-emerald-700 dark:text-emerald-300">No permission configuration anomalies were found.</p>}
                   </div>
+                  <Paged items={permissionAudit.permissions}>{(rows) => (
                   <div className="overflow-x-auto">
                     <h3 className="text-sm font-semibold mb-2">Permission codes and enforcement references</h3>
                     <table className="w-full text-left text-xs min-w-[760px]">
                       <thead><tr className="border-b border-border text-muted-foreground"><th className="py-2 pr-3">Code</th><th className="py-2 pr-3">Status</th><th className="py-2 pr-3">Grantable</th><th className="py-2 pr-3">Roles</th><th className="py-2 pr-3">Holders</th><th className="py-2">Enforcement</th></tr></thead>
                       <tbody>
-                        {permissionAudit.permissions.map((item) => (
+                        {rows.map((item) => (
                           <tr key={item.code} className="border-b border-border/60 align-top">
                             <td className="py-2 pr-3 font-mono">{item.code}</td>
                             <td className="py-2 pr-3">{item.status}{item.active ? '' : ' · inactive'}</td>
@@ -1576,6 +1587,7 @@ export function SettingsView() {
                       </tbody>
                     </table>
                   </div>
+                  )}</Paged>
                   <p className="text-[10px] text-muted-foreground">Generated {(() => { const d = new Date(permissionAudit.generated_at); return Number.isNaN(d.getTime()) ? '—' : `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}` })()}</p>
                 </div>
               ) : <p className="text-sm text-muted-foreground">Select Refresh audit to load current database state.</p>}
@@ -1586,7 +1598,7 @@ export function SettingsView() {
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
               <Panel title="Held by" subtitle="People carrying built-in approval roles right now">
                 <div className="space-y-2">
-                  {employees.filter((e) => (rolesOf(e.id) ?? []).length > 0).map((e) => (
+                  <Paged items={employees.filter((e) => (rolesOf(e.id) ?? []).length > 0)}>{(rows) => rows.map((e) => (
                     <div key={e.id} className="flex items-center gap-3 rounded-xl border border-border bg-warm dark:bg-muted/30 px-3 py-2">
                       <Avatar id={e.id} size="sm" />
                       <div className="min-w-0 flex-1">
@@ -1594,7 +1606,7 @@ export function SettingsView() {
                         <p className="text-[10px] text-muted-foreground truncate">{(rolesOf(e.id) ?? []).map((r) => roleName(r)).join(', ')}</p>
                       </div>
                     </div>
-                  ))}
+                  ))}</Paged>
                 </div>
               </Panel>
 
@@ -1606,7 +1618,7 @@ export function SettingsView() {
                   <EmptyState compact title="No custom roles yet" hint="Create one in Approval roles & scopes, then assign holders here." />
                 ) : (
                   <div className="space-y-2">
-                    {employees.map((e) => {
+                    <Paged items={employees}>{(rows) => rows.map((e) => {
                       const assigned = customRoleAssignments[e.id] ?? []
                       const available = customRoles.filter((r) => !assigned.includes(r.id))
                       return (
@@ -1647,7 +1659,7 @@ export function SettingsView() {
                           </div>
                         </div>
                       )
-                    })}
+                    })}</Paged>
                   </div>
                 )}
               </Panel>
@@ -2074,6 +2086,12 @@ export function SettingsView() {
         <div className="space-y-4">
           <TextInput label="Role label" value={roleDraft.label} onChange={(e) => setRoleDraft({ ...roleDraft, label: e.target.value })} placeholder="e.g. Compliance Officer" />
           <TextInput label="Scope description" value={roleDraft.description} onChange={(e) => setRoleDraft({ ...roleDraft, description: e.target.value })} placeholder="What this role resolves…" />
+          <SelectInput label="Who can this role see? (leave requests)" value={roleDraft.visibilityScope} onChange={(e) => setRoleDraft({ ...roleDraft, visibilityScope: e.target.value })}>
+            <option value="">Only their own and the ones they approve</option>
+            <option value="department">Their whole department (incl. its divisions and units)</option>
+            <option value="division">Their division (incl. its units)</option>
+            <option value="unit">Their unit</option>
+          </SelectInput>
         </div>
       </Modal>
 
@@ -2092,6 +2110,12 @@ export function SettingsView() {
         <div className="space-y-4">
           <TextInput label="Role label" value={roleEditDraft.label} onChange={(e) => setRoleEditDraft({ ...roleEditDraft, label: e.target.value })} />
           <TextInput label="Scope description" value={roleEditDraft.description} onChange={(e) => setRoleEditDraft({ ...roleEditDraft, description: e.target.value })} />
+          <SelectInput label="Who can this role see? (leave requests)" value={roleEditDraft.visibilityScope} onChange={(e) => setRoleEditDraft({ ...roleEditDraft, visibilityScope: e.target.value })}>
+            <option value="">Only their own and the ones they approve</option>
+            <option value="department">Their whole department (incl. its divisions and units)</option>
+            <option value="division">Their division (incl. its units)</option>
+            <option value="unit">Their unit</option>
+          </SelectInput>
         </div>
       </Modal>
 

@@ -968,6 +968,8 @@ export interface RoleDto {
   /** Human-readable explanation of what the role is for. Nullable for seeded roles. */
   description: string | null
   approval_tier: number | null
+  /** Cascades the holder's own department/division/unit into the requests they may see. */
+  visibility_scope?: 'department' | 'division' | 'unit' | null
   is_final_authority: boolean
   is_system: boolean
   /** Archived roles (delete = deactivate) keep their row but grant nothing. */
@@ -1532,9 +1534,9 @@ export const leaveApi = {
   roles: {
     list: () => request<{ data: RoleDto[] }>('/roles'),
     permissions: () => request<{ data: PermissionDto[] }>('/roles/permissions'),
-    store: (body: { id?: string; name: string; description?: string | null; approval_tier?: number | null; is_final_authority?: boolean; permissions?: string[] }) =>
+    store: (body: { id?: string; name: string; description?: string | null; approval_tier?: number | null; visibility_scope?: string | null; is_final_authority?: boolean; permissions?: string[] }) =>
       request<{ data: RoleDto }>('/roles', { method: 'POST', body: JSON.stringify(body) }),
-    update: (id: string, body: Partial<{ name: string; description: string | null; approval_tier: number | null; is_final_authority: boolean; permissions: string[] }>) =>
+    update: (id: string, body: Partial<{ name: string; description: string | null; approval_tier: number | null; visibility_scope: string | null; is_final_authority: boolean; permissions: string[] }>) =>
       request<{ data: RoleDto }>(`/roles/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
     /** Workflow-referenced roles are refused with a 422 + `blockers` list unless
      *  `reassignTo` hands those steps to another live role in the same call. */

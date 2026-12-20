@@ -259,6 +259,8 @@ interface LeaveContextValue {
   roleNames: Record<string, string>
   /** Backend `roles.description` per role id — the scopes tab renders these. */
   roleDescriptions: Record<string, string>
+  /** Backend `roles.visibility_scope` per role id ('' = none). */
+  roleVisibility: Record<string, string>
   permissionModules: string[]
   permissionActions: string[]
   permissionCodes: PermissionCodeMeta[]
@@ -344,8 +346,8 @@ interface LeaveContextValue {
   addDepartment: (input: Omit<CustomDeptConfig, 'id'>) => Promise<boolean>
   updateDepartment: (id: string, patch: Partial<Omit<CustomDeptConfig, 'id'>>) => Promise<boolean>
   removeDepartment: (id: string) => Promise<boolean>
-  createRole: (input: { label: string; description: string }) => Promise<boolean>
-  updateRole: (roleId: string, patch: Partial<Pick<CustomRoleConfig, 'label' | 'description'>>) => Promise<boolean>
+  createRole: (input: { label: string; description: string; visibilityScope?: string }) => Promise<boolean>
+  updateRole: (roleId: string, patch: Partial<Pick<CustomRoleConfig, 'label' | 'description'>> & { visibilityScope?: string }) => Promise<boolean>
   /** `reassignTo` hands the role's live workflow steps to that role before archiving.
    *  Returns 'blocked' when workflows still reference the role and no target was given. */
   deleteRole: (roleId: string, reassignTo?: string) => Promise<'deleted' | 'blocked' | 'failed'>
@@ -948,6 +950,7 @@ export function LeaveProvider({ children }: { children: React.ReactNode }) {
   )
   const [roleNames, setRoleNames] = React.useState<Record<string, string>>({})
   const [roleDescriptions, setRoleDescriptions] = React.useState<Record<string, string>>({})
+  const [roleVisibility, setRoleVisibility] = React.useState<Record<string, string>>({})
   const [permissionModules, setPermissionModules] = React.useState<string[]>(ROLE_PERMISSION_MODULES)
   const [permissionActions, setPermissionActions] = React.useState<string[]>(ROLE_PERMISSION_ACTIONS)
   const [permissionCodes, setPermissionCodes] = React.useState<PermissionCodeMeta[]>(ROLE_PERMISSION_CODE_META)
@@ -1279,6 +1282,7 @@ export function LeaveProvider({ children }: { children: React.ReactNode }) {
     if (rolesRes?.data) {
       setRoleNames(Object.fromEntries(liveRoles.map((r) => [r.id, r.name])))
       setRoleDescriptions(Object.fromEntries(liveRoles.map((r) => [r.id, r.description ?? ''])))
+      setRoleVisibility(Object.fromEntries(liveRoles.map((r) => [r.id, r.visibility_scope ?? ''])))
 
       // The backend is the source of truth for which roles exist and which are
       // built-ins; custom roles are exactly the non-system rows.
@@ -1362,6 +1366,7 @@ export function LeaveProvider({ children }: { children: React.ReactNode }) {
       setRolePermissions(JSON.parse(JSON.stringify(SEED_ROLE_PERMISSIONS)))
       setRoleNames({})
       setRoleDescriptions({})
+      setRoleVisibility({})
       setPermissionModules(ROLE_PERMISSION_MODULES)
       setPermissionActions(ROLE_PERMISSION_ACTIONS)
       setPermissionCodes(ROLE_PERMISSION_CODE_META)
@@ -2636,13 +2641,14 @@ export function LeaveProvider({ children }: { children: React.ReactNode }) {
    * through the API and re-read the authoritative list afterwards.
    */
   const createRole = React.useCallback(
-    async (input: { label: string; description: string }): Promise<boolean> => {
+    async (input: { label: string; description: string; visibilityScope?: string }): Promise<boolean> => {
       const label = input.label.trim()
       if (!label) return false
 
       const res = await safe(leaveApi.roles.store({
         name: label,
         description: input.description.trim() || null,
+        visibility_scope: input.visibilityScope || null,
       }))
       if (!res) return false
 
@@ -2654,10 +2660,11 @@ export function LeaveProvider({ children }: { children: React.ReactNode }) {
   )
 
   const updateRole = React.useCallback(
-    async (roleId: string, patch: Partial<Pick<CustomRoleConfig, 'label' | 'description'>>): Promise<boolean> => {
+    async (roleId: string, patch: Partial<Pick<CustomRoleConfig, 'label' | 'description'>> & { visibilityScope?: string }): Promise<boolean> => {
       const res = await safe(leaveApi.roles.update(roleId, {
         ...(patch.label !== undefined ? { name: patch.label.trim() } : {}),
         ...(patch.description !== undefined ? { description: patch.description.trim() || null } : {}),
+        ...(patch.visibilityScope !== undefined ? { visibility_scope: patch.visibilityScope || null } : {}),
       }))
       if (!res) return false
 
@@ -2829,6 +2836,7 @@ export function LeaveProvider({ children }: { children: React.ReactNode }) {
         rolePermissions,
         roleNames,
         roleDescriptions,
+        roleVisibility,
         permissionModules,
         permissionActions,
         permissionCodes,
