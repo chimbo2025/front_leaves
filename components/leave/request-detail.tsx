@@ -15,6 +15,7 @@ import { Avatar, StatusPill, TypePill, Modal, Btn } from '@/components/leave/sha
 import { useLeave } from '@/components/leave/leave-context'
 import { LetterView, RequestLetterView, printLetter } from '@/components/leave/letter-view'
 import { HandoverPanel } from '@/components/leave/handover-panel'
+import { HrAssessmentBox } from '@/components/leave/hr-assessment'
 import { leaveApi, type SignatureSeal, type ChainItem } from '@/lib/leave-api'
 
 const STEP_TONE: Record<string, { dot: string; text: string; bg: string }> = {
@@ -218,6 +219,8 @@ export function RequestDetail({ request, isHr = false, actions }: { request: Lea
           </ul>
         )}
       </div>
+
+      <HrAssessmentBox request={request} />
 
       <div className="rounded-xl border border-border p-4">
         <div className="flex items-center gap-1.5 mb-3">

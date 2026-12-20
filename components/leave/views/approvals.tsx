@@ -56,6 +56,7 @@ import { RequestLetterView } from '@/components/leave/views/request-letter-view'
 import { LetterView, printLetter } from '@/components/leave/views/letter-view'
 import { ApprovalModal } from '@/components/leave/approval-modal'
 import { PreviousDecisions } from '@/components/leave/previous-decisions'
+import { HrAssessmentBox } from '@/components/leave/hr-assessment'
 import { ApprovalDecisionPanel, approvalStage } from '@/components/leave/approval-decision-panel'
 import { leaveApi } from '@/lib/leave-api'
 
@@ -495,6 +496,7 @@ export function ApprovalsView({ onNavigate }: { onNavigate?: (v: string) => void
         {approveTarget && (
           <>
             <div className="space-y-4">
+              <HrAssessmentBox request={approveTarget.request} />
               <PreviousDecisions steps={approveTarget.request.steps} />
               <div className="rounded-xl border border-border bg-warm dark:bg-muted/30 px-3 py-2.5">
                 <p className="text-[12px] font-semibold text-foreground">
