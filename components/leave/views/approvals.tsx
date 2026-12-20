@@ -485,7 +485,7 @@ export function ApprovalsView({ onNavigate }: { onNavigate?: (v: string) => void
       <Modal
         open={approveTarget !== null}
         onClose={() => { setApproveTarget(null); setSignatureOpen(false); setShowRequestLetter(false); setApproveReferenceNumber(''); setApproveLetterBody(''); setShowPreviewLetter(false) }}
-        title={approveTarget ? `Idhinisha / Approve ${approveTarget.request.ref}` : 'Approve request'}
+        title="Idhinisha / Approve"
         subtitle={stage?.decides && stage.isHr
           ? 'HR: kagua kumbukumbu, weka tarehe ya kurudi, siku na malipo. / HR sets the return date, days and payment.'
           : stage?.writesLetter
