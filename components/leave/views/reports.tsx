@@ -144,7 +144,7 @@ export function ReportsView() {
   const [from, setFrom] = useState(() => readReportQuery().get('from') ?? '')
   const [to, setTo] = useState(() => readReportQuery().get('to') ?? '')
   const [exportDataset, setExportDataset] = useState<string>('leave_requests')
-  const [exportFormat, setExportFormat] = useState<'csv' | 'pdf'>('csv')
+  const [exportFormat, setExportFormat] = useState<'csv' | 'pdf' | 'xlsx'>('xlsx')
   const [exportOpen, setExportOpen] = useState(false)
   const [exportEmployee, setExportEmployee] = useState('')
   const [exportPayStatus, setExportPayStatus] = useState('')
@@ -535,7 +535,7 @@ export function ReportsView() {
       }
     })()
     const lines = [...head, ...body]
-    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' })
+    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
@@ -569,7 +569,7 @@ export function ReportsView() {
       const objectUrl = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = objectUrl
-      link.download = `${exportDataset}-${created.data.id}.${exportFormat}`
+      link.download = `${exportDataset.replaceAll('_', '-')}_${from || to ? `${from || 'start'}_to_${to || 'latest'}` : 'all-dates'}.${exportFormat}`
       document.body.appendChild(link)
       link.click()
       link.remove()
@@ -705,16 +705,17 @@ export function ReportsView() {
 
           <div className="rounded-xl border border-border p-4">
             <p className="text-[13px] font-semibold text-foreground">Detailed rows</p>
-            <p className="mt-1 text-[12px] text-muted-foreground">The individual records behind a report, as CSV or PDF.</p>
+            <p className="mt-1 text-[12px] text-muted-foreground">The individual records behind a report, as Excel, PDF with the office letterhead, or plain CSV.</p>
             {canExport ? (
               <div className="mt-3 space-y-3">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <SelectInput label="Report dataset" value={exportDataset} onChange={(e) => setExportDataset(e.target.value)}>
                     {REPORT_DATASETS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                   </SelectInput>
-                  <SelectInput label="Format" value={exportFormat} onChange={(e) => setExportFormat(e.target.value as 'csv' | 'pdf')}>
-                    <option value="csv">CSV</option>
-                    <option value="pdf">PDF</option>
+                  <SelectInput label="Format" value={exportFormat} onChange={(e) => setExportFormat(e.target.value as 'csv' | 'pdf' | 'xlsx')}>
+                    <option value="xlsx">Excel (.xlsx)</option>
+                    <option value="pdf">PDF with letterhead</option>
+                    <option value="csv">CSV (plain data)</option>
                   </SelectInput>
                 </div>
                 <SearchSelect

@@ -1003,7 +1003,7 @@ export interface ReportPage<T> { data: T[]; meta: ReportPageMeta; links: ReportP
 export interface ReportExportDto {
   id: number
   report_type: string
-  format: 'csv' | 'pdf'
+  format: 'csv' | 'pdf' | 'xlsx'
   status: 'queued' | 'processing' | 'completed' | 'failed' | 'expired' | 'cancelled'
   row_count: number | null
   column_count: number | null
@@ -1563,7 +1563,7 @@ export const leaveApi = {
   },
 
   reports: {
-    createExport: (body: { report_type: string; format: 'csv' | 'pdf'; filters?: Record<string, string | undefined> }) =>
+    createExport: (body: { report_type: string; format: 'csv' | 'pdf' | 'xlsx'; filters?: Record<string, string | undefined> }) =>
       request<{ data: ReportExportDto }>('/reports/exports', { method: 'POST', body: JSON.stringify(body) }),
     /** Streams the generated file with the bearer token; the browser saves the blob. */
     downloadExport: async (id: number): Promise<Blob> => {
